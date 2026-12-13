@@ -1,6 +1,5 @@
 node_modules/
 build/
-*.ipk
 *.log
 .DS_Store
 

@@ -10,7 +10,7 @@ This repository is the standalone React Native webOS IPTV client based on the `n
 - Install dependencies: `npm ci`.
 - Tests: `npm test`.
 - Generate bundled licenses: `npm run licenses`.
-- Package: `npm run package` (Linux/macOS/WSL). The prepackage hook refreshes notices and builds the ARM `.ipk`.
+- Package: `npm run package` (Linux/macOS/WSL). The prepackage hook refreshes notices and builds the ARM `.ipk`; the checked-in build is `releases/com.local.webos-iptv-player.native_1.0.0_arm.ipk`.
 
 ## Current features
 
