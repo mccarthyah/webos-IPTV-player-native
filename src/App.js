@@ -413,6 +413,8 @@ function LabeledInput({label, value, onChangeText, placeholder, secureTextEntry}
 function ChannelsScreen(props) {
   const {title, onGuide, onFavorites, onSettings, onSelectAll} = props;
   const busy = props.refreshing || props.loading;
+  // Avoid FlatList's native RefreshControl while syncing: on webOS it can steal focus/touches.
+  // The sync panel and top-bar refresh button provide progress and refresh feedback instead.
   return <View style={styles.root}>
     <TopBar title={title} active={title === 'Favourites' ? 'favorites' : 'channels'} onChannels={onSelectAll} onGuide={onGuide} onFavorites={onFavorites} onSettings={onSettings} onRefresh={props.onRefresh} refreshing={busy} />
     {props.error ? <NoticeBanner text={`Refresh failed: ${props.error}`} error /> : null}
@@ -437,7 +439,6 @@ function ChannelsScreen(props) {
         now={props.now} programs={programsFor(item, props.programMap)} onSelect={() => props.onSelect(channelKey(item))}
         onOpen={() => props.onOpen(item)} onToggleFavorite={() => props.onToggleFavorite(item)}
       />}
-      refreshing={busy} onRefresh={props.onRefresh}
     /> : <EmptyState title={title === 'Favourites' ? 'No saved channels' : 'No matching channels'} detail={title === 'Favourites' ? 'Use the heart button on a channel to add it here.' : 'Try another search or group, or check your playlist settings.'} />}
     <BottomHint count={props.channels.length} />
   </View>;
