@@ -111,6 +111,8 @@ test('native data: Dispatcharr loads channels, groups, logo and EPG', async func
   var now = Date.now();
   var jwt = `header.${Buffer.from(JSON.stringify({ exp: Math.floor(now / 1000) + 3600 })).toString('base64url')}.signature`;
   var progressEvents = [];
+  var eventOrder = [];
+  var channelSnapshots = [];
   global.fetch = async function (url, options) {
     url = String(url);
     if (url.endsWith('/api/accounts/token/')) return response({ access: jwt, refresh: 'refresh-token' });
@@ -121,7 +123,13 @@ test('native data: Dispatcharr loads channels, groups, logo and EPG', async func
     throw new Error(`Unexpected request: ${url}`);
   };
   try {
-    var result = await dataNative.loadData({ playlistSource: 'api', serverUrl: 'http://tv.local', username: 'user', password: 'pass', epgSource: 'api', gridPrevHours: 1, gridDays: 1 }, storage, event => progressEvents.push(event));
+    var result = await dataNative.loadData({ playlistSource: 'api', serverUrl: 'http://tv.local', username: 'user', password: 'pass', epgSource: 'api', gridPrevHours: 1, gridDays: 1 }, storage, event => {
+      progressEvents.push(event);
+      if (event.stage === 'guide') eventOrder.push('guide');
+    }, partial => {
+      channelSnapshots.push(partial);
+      if (eventOrder.indexOf('channels-ready') < 0) eventOrder.push('channels-ready');
+    });
     assert.strictEqual(result.channels.length, 1);
     assert.strictEqual(result.groups['2'], 'News');
     assert.strictEqual(result.logos['4'].cache_url, 'http://tv.local/logo/4');
@@ -129,6 +137,9 @@ test('native data: Dispatcharr loads channels, groups, logo and EPG', async func
     assert.strictEqual(result.epgError, '');
     assert.ok(progressEvents.some(event => event.stage === 'channels'));
     assert.ok(progressEvents.some(event => event.stage === 'guide'));
+    assert.ok(channelSnapshots.length >= 2);
+    assert.strictEqual(channelSnapshots[0].channels.length, 1);
+    assert.ok(eventOrder.indexOf('channels-ready') < eventOrder.indexOf('guide'));
     assert.strictEqual(progressEvents[progressEvents.length - 1].progress, 100);
     assert.ok(result.client.streamUrl(result.channels[0]).endsWith('/stream/stream-7'));
     assert.ok(await settingsNative.loadToken(storage));

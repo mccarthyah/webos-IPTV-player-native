@@ -97,7 +97,15 @@ export default function App() {
     appendSyncEvent({message: isRefresh ? 'Refresh started.' : 'Initial sync started.', at: Date.now(), kind: 'info'});
     setStatus(isRefresh ? 'Refreshing channels and guide…' : 'Connecting to your TV service…');
     try {
-      const result = await dataLib.loadData(nextSettings, AsyncStorage, recordSyncProgress);
+      const result = await dataLib.loadData(nextSettings, AsyncStorage, recordSyncProgress, partial => {
+        if (!active.current) return;
+        setChannels(partial.channels || []);
+        setGroups(partial.groups || {});
+        setLogos(partial.logos || {});
+        if (!isRefresh) { setPrograms([]); setEpgError(''); }
+        setSelectedId(current => partial.channels?.some(channel => channelKey(channel) === current) ? current : (partial.channels?.[0] ? channelKey(partial.channels[0]) : null));
+        if (!stayOnScreen) setScreen('channels');
+      });
       if (!active.current) return;
       setChannels(result.channels || []);
       setGroups(result.groups || {});
@@ -398,8 +406,9 @@ function LabeledInput({label, value, onChangeText, placeholder, secureTextEntry}
 
 function ChannelsScreen(props) {
   const {title, onGuide, onFavorites, onSettings, onSelectAll} = props;
+  const busy = props.refreshing || props.loading;
   return <View style={styles.root}>
-    <TopBar title={title} active={title === 'Favourites' ? 'favorites' : 'channels'} onChannels={onSelectAll} onGuide={onGuide} onFavorites={onFavorites} onSettings={onSettings} onRefresh={props.onRefresh} refreshing={props.refreshing} />
+    <TopBar title={title} active={title === 'Favourites' ? 'favorites' : 'channels'} onChannels={onSelectAll} onGuide={onGuide} onFavorites={onFavorites} onSettings={onSettings} onRefresh={props.onRefresh} refreshing={busy} />
     {props.error ? <NoticeBanner text={`Refresh failed: ${props.error}`} error /> : null}
     {props.epgError ? <NoticeBanner text={`Guide data is unavailable: ${props.epgError}`} /> : null}
     {props.loading && props.channels.length > 0 ? <SyncProgressPanel progress={props.syncProgress} events={props.syncEvents} elapsed={props.syncElapsed} loading compact /> : null}
@@ -422,7 +431,7 @@ function ChannelsScreen(props) {
         now={props.now} programs={programsFor(item, props.programMap)} onSelect={() => props.onSelect(channelKey(item))}
         onOpen={() => props.onOpen(item)} onToggleFavorite={() => props.onToggleFavorite(item)}
       />}
-      refreshing={props.refreshing} onRefresh={props.onRefresh}
+      refreshing={busy} onRefresh={props.onRefresh}
     /> : <EmptyState title={title === 'Favourites' ? 'No saved channels' : 'No matching channels'} detail={title === 'Favourites' ? 'Use the heart button on a channel to add it here.' : 'Try another search or group, or check your playlist settings.'} />}
     <BottomHint count={props.channels.length} />
   </View>;

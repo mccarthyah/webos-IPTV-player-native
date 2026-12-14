@@ -44,7 +44,12 @@
     try { onProgress({ progress: progress, stage: stage, message: message, kind: kind || 'info', at: Date.now() }); } catch (e) {}
   }
 
-  async function loadData(settings, storage, onProgress) {
+  function publishChannels(onChannelsReady, channels, groups, logos) {
+    if (typeof onChannelsReady !== 'function') return;
+    try { onChannelsReady({ channels: channels, groups: groups, logos: logos }); } catch (e) {}
+  }
+
+  async function loadData(settings, storage, onProgress, onChannelsReady) {
     reportProgress(onProgress, 3, 'connect', 'Preparing service connection.');
     var store = (settings && settings.playlistSource === 'api') ? await createTokenStore(storage) : null;
     var client = makeClient(settings, store);
@@ -58,6 +63,7 @@
     });
     if (util && util.sortChannels) channels = util.sortChannels(channels);
     reportProgress(onProgress, 34, 'channels', 'Received ' + channels.length + ' channels.');
+    publishChannels(onChannelsReady, channels, {}, {});
 
     var groupList = [];
     reportProgress(onProgress, 39, 'groups', 'Requesting channel categories.');
@@ -67,6 +73,7 @@
     (groupList || []).forEach(function (group) {
       if (group && group.id != null) groups[String(group.id)] = group.name || ('Group ' + group.id);
     });
+    publishChannels(onChannelsReady, channels, groups, {});
 
     var logos = {};
     if (settings && settings.playlistSource === 'api' && typeof client.listLogos === 'function') {
@@ -80,6 +87,7 @@
       } catch (e) { /* logos are optional */ }
       if (logoIds.length) reportProgress(onProgress, 62, 'logos', 'Loaded ' + Object.keys(logos).length + ' channel logos.');
     }
+    publishChannels(onChannelsReady, channels, groups, logos);
 
     var programs = [];
     var epgError = '';
