@@ -8,6 +8,12 @@ const xtream = require('../src/lib/xtream.js');
 const settingsNative = require('../src/lib/settings.js');
 const dataNative = require('../src/lib/data.js');
 const dispatcharr = require('../src/lib/dispatcharr.js');
+const packageInfo = require('../package.json');
+const appInfo = require('../webos/appinfo.json');
+
+test('package and webOS app versions stay in sync', function () {
+  assert.strictEqual(appInfo.version, packageInfo.version);
+});
 
 test('playlist: parses + resolves URLs', function () {
   var text = [

@@ -10,6 +10,7 @@ import dataLib from './lib/data';
 import util from './lib/util';
 import epg from './lib/epg';
 
+const APP_VERSION = require('../webos/appinfo.json').version;
 const FAVORITES_KEY = 'webos-iptv.native.favorites.v1';
 const SYNC_LOG_KEY = 'webos-iptv.native.sync-log.v1';
 const FALLBACK_COLOR = '#4fc3f7';
@@ -341,7 +342,7 @@ function SettingsScreen({settings, error, status, loading, progress, events, ela
   return (
     <ScrollView contentContainerStyle={styles.settingsWrap}>
       <View style={styles.settingsTop}>
-        <View><Text style={styles.eyebrow}>IPTV PLAYER · SETUP</Text><Text style={styles.title}>Connect your service</Text><Text style={styles.subTitle}>Your credentials are saved locally on this TV.</Text></View>
+        <View><Text style={styles.eyebrow}>IPTV PLAYER · SETUP · v{APP_VERSION}</Text><Text style={styles.title}>Connect your service</Text><Text style={styles.subTitle}>Your credentials are saved locally on this TV.</Text></View>
         {canGoBack && <ActionButton label="Back to channels" onPress={onBack} />}
       </View>
       <View style={styles.settingsPanel}>
@@ -476,7 +477,7 @@ function GuideScreen(props) {
 
 function TopBar({title, active, onChannels, onGuide, onFavorites, onSettings, onRefresh, refreshing}) {
   return <View style={styles.topBar}>
-    <View style={styles.brandBlock}><View style={styles.brandMark}><View style={[styles.brandMarkBar, {height: 12, opacity: 0.62}]}/><View style={[styles.brandMarkBar, {height: 21, opacity: 0.82}]}/><View style={[styles.brandMarkBar, {height: 28}]}/></View><View><Text style={styles.brand}>IPTV <Text style={styles.brandGold}>PLAYER</Text></Text><Text style={styles.brandSub}>{title.toUpperCase()}</Text></View></View>
+    <View style={styles.brandBlock}><View style={styles.brandMark}><View style={[styles.brandMarkBar, {height: 12, opacity: 0.62}]}/><View style={[styles.brandMarkBar, {height: 21, opacity: 0.82}]}/><View style={[styles.brandMarkBar, {height: 28}]}/></View><View><Text style={styles.brand}>IPTV <Text style={styles.brandGold}>PLAYER</Text></Text><Text style={styles.brandSub}>{title.toUpperCase()} · v{APP_VERSION}</Text></View></View>
     <View style={styles.topActions}>
       <ActionButton label="Channels" active={active === 'channels'} onPress={onChannels} />
       <ActionButton label="Guide" active={active === 'guide'} onPress={onGuide} />
@@ -549,6 +550,7 @@ function LoadingScreen({title, detail, progress, events, elapsed}) {
   return <View style={styles.center}>
     <ActivityIndicator size="large" color={FALLBACK_COLOR}/>
     <Text style={[styles.big, {marginTop: 22}]}>{title}</Text>
+    <Text style={styles.syncPercent}>Version {APP_VERSION}</Text>
     <Text style={styles.dim}>{detail}</Text>
     {events && events.length > 0 ? <SyncProgressPanel progress={progress} events={events} elapsed={elapsed} loading /> : null}
   </View>;
