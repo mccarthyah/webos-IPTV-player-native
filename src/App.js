@@ -45,6 +45,7 @@ export default function App() {
   const [syncElapsed, setSyncElapsed] = useState(0);
   const [now, setNow] = useState(Date.now());
   const active = useRef(true);
+  const syncRunRef = useRef(0);
   const visibleChannelsRef = useRef([]);
   const rowRefs = useRef([]);
   const listRef = useRef(null);
@@ -88,6 +89,8 @@ export default function App() {
 
   const loadData = useCallback(async (nextSettings, {stayOnScreen = false, isRefresh = false} = {}) => {
     if (!nextSettings) return;
+    const runId = ++syncRunRef.current;
+    const isCurrent = () => active.current && syncRunRef.current === runId;
     setLoading(true);
     setRefreshing(isRefresh);
     setError('');
@@ -97,8 +100,10 @@ export default function App() {
     appendSyncEvent({message: isRefresh ? 'Refresh started.' : 'Initial sync started.', at: Date.now(), kind: 'info'});
     setStatus(isRefresh ? 'Refreshing channels and guide…' : 'Connecting to your TV service…');
     try {
-      const result = await dataLib.loadData(nextSettings, AsyncStorage, recordSyncProgress, partial => {
-        if (!active.current) return;
+      const result = await dataLib.loadData(nextSettings, AsyncStorage, event => {
+        if (isCurrent()) recordSyncProgress(event);
+      }, partial => {
+        if (!isCurrent()) return;
         setChannels(partial.channels || []);
         setGroups(partial.groups || {});
         setLogos(partial.logos || {});
@@ -106,7 +111,7 @@ export default function App() {
         setSelectedId(current => partial.channels?.some(channel => channelKey(channel) === current) ? current : (partial.channels?.[0] ? channelKey(partial.channels[0]) : null));
         if (!stayOnScreen) setScreen('channels');
       });
-      if (!active.current) return;
+      if (!isCurrent()) return;
       setChannels(result.channels || []);
       setGroups(result.groups || {});
       setLogos(result.logos || {});
@@ -116,14 +121,14 @@ export default function App() {
       setStatus('');
       if (!stayOnScreen) setScreen('channels');
     } catch (e) {
-      if (!active.current) return;
+      if (!isCurrent()) return;
       const message = e?.message || String(e);
       setError(message);
       appendSyncEvent({message: 'Sync failed: ' + message, at: Date.now(), kind: 'error'});
       setStatus('');
       if (!stayOnScreen) setScreen('settings');
     } finally {
-      if (active.current) { setLoading(false); setRefreshing(false); }
+      if (isCurrent()) { setLoading(false); setRefreshing(false); }
     }
   }, [recordSyncProgress, appendSyncEvent]);
 
@@ -282,6 +287,7 @@ export default function App() {
 
   const refresh = () => loadData(settings, {stayOnScreen: true, isRefresh: true});
   const resetSavedSettings = useCallback(async () => {
+    syncRunRef.current += 1;
     const defaults = await settingsLib.clear(AsyncStorage);
     setSettings(defaults);
     setChannels([]);
@@ -327,7 +333,7 @@ export default function App() {
   return (
     <View style={styles.root}>
       <StatusBar hidden />
-      {screen === 'boot' && <LoadingScreen title="IPTV Player" detail={status} progress={syncProgress} events={syncEvents} elapsed={syncElapsed} />}
+      {screen === 'boot' && <LoadingScreen title="IPTV Player" detail={status} progress={syncProgress} events={syncEvents} elapsed={syncElapsed} onSettings={() => setScreen('settings')} />}
       {screen === 'settings' && (
         <SettingsScreen
           settings={settings || settingsLib.defaults()}
@@ -423,12 +429,12 @@ function SettingsScreen({settings, error, status, loading, progress, events, ela
           <Text style={styles.settingsFoot}>Sources: Dispatcharr API, Xtream Codes, or standard M3U.</Text>
         </View>
         {confirmReset ? <View style={styles.resetConfirm}>
-          <Text style={styles.resetConfirmText}>Clear the saved server URL, username, password, and API token on this TV? Your favourites and sync history will stay.</Text>
+          <Text style={styles.resetConfirmText}>Stop the current sync and clear the saved server URL, username, password, and API token? Your favourites and sync history will stay.</Text>
           <View style={styles.resetActions}>
             <Pressable onPress={() => setConfirmReset(false)} style={({focused}) => [styles.secondaryButton, focused && styles.playerButtonFocused]}><Text style={styles.secondaryButtonText}>Keep settings</Text></Pressable>
-            <Pressable onPress={async () => { setConfirmReset(false); await onReset(); }} disabled={loading} style={({focused}) => [styles.resetButton, focused && styles.playerButtonFocused, loading && styles.disabledButton]}><Text style={styles.resetButtonText}>Clear saved setup</Text></Pressable>
+            <Pressable onPress={async () => { setConfirmReset(false); await onReset(); }} style={({focused}) => [styles.resetButton, focused && styles.playerButtonFocused]}><Text style={styles.resetButtonText}>Clear saved setup</Text></Pressable>
           </View>
-        </View> : <Pressable onPress={() => { setMessage(''); setConfirmReset(true); }} disabled={loading} style={({focused}) => [styles.resetLink, focused && styles.playerButtonFocused, loading && styles.disabledButton]}><Text style={styles.resetLinkText}>Clear saved setup…</Text></Pressable>}
+        </View> : <Pressable onPress={() => { setMessage(''); setConfirmReset(true); }} style={({focused}) => [styles.resetLink, focused && styles.playerButtonFocused]}><Text style={styles.resetLinkText}>Clear saved setup…</Text></Pressable>}
       </View>
     </ScrollView>
   );
@@ -460,7 +466,7 @@ function ChannelsScreen(props) {
       <ChoiceButton label="All groups" active={props.activeGroup === 'all'} onPress={() => props.onGroup('all')} compact />
       {props.sortedGroups.map(([id, name]) => <ChoiceButton key={id} label={name} active={props.activeGroup === name} onPress={() => props.onGroup(name)} compact />)}
     </ScrollView>
-    {props.loading && !props.channels.length ? <LoadingScreen title="Loading channels" detail="Fetching your lineup and guide…" progress={props.syncProgress} events={props.syncEvents} elapsed={props.syncElapsed} /> : props.channels.length ? <FlatList
+    {props.loading && !props.channels.length ? <LoadingScreen title="Loading channels" detail="Fetching your lineup and guide…" progress={props.syncProgress} events={props.syncEvents} elapsed={props.syncElapsed} onSettings={onSettings} /> : props.channels.length ? <FlatList
       ref={props.listRef} data={props.channels} keyExtractor={channelKey} extraData={`${props.selectedId}|${props.favoriteIds.join(',')}|${props.programs.length}`}
       contentContainerStyle={styles.channelList} showsVerticalScrollIndicator={false}
       onScrollToIndexFailed={info => setTimeout(() => props.listRef.current?.scrollToIndex?.({index: info.index, animated: true}), 250)}
@@ -651,13 +657,14 @@ function ChoiceButton({label, active, onPress, compact}) {
 }
 function NoticeBanner({text, error: isError}) { return <View style={[styles.noticeBanner, isError && styles.errorBanner]}><Text style={[styles.noticeBannerText, isError && styles.errorBannerText]}>{text}</Text></View>; }
 function EmptyState({title, detail}) { return <View style={styles.empty}><Text style={styles.emptyTitle}>{title}</Text><Text style={styles.emptyDetail}>{detail}</Text></View>; }
-function LoadingScreen({title, detail, progress, events, elapsed}) {
+function LoadingScreen({title, detail, progress, events, elapsed, onSettings}) {
   return <View style={styles.center}>
     <ActivityIndicator size="large" color={FALLBACK_COLOR}/>
     <Text style={[styles.big, {marginTop: 22}]}>{title}</Text>
     <Text style={styles.syncPercent}>Version {APP_VERSION}</Text>
     <Text style={styles.dim}>{detail}</Text>
     {events && events.length > 0 ? <SyncProgressPanel progress={progress} events={events} elapsed={elapsed} loading /> : null}
+    {onSettings ? <Pressable onPress={onSettings} style={({focused}) => [styles.actionButton, styles.loadingSettingsButton, focused && styles.actionButtonFocused]}><Text style={styles.actionText}>Open Settings</Text></Pressable> : null}
   </View>;
 }
 function SyncProgressPanel({progress, events, elapsed, loading, compact}) {
@@ -722,6 +729,7 @@ const styles = StyleSheet.create({
   dim: {color: '#95a2b5', fontSize: 20, marginTop: 8},
   syncPanel: {width: 760, maxWidth: '92%', marginTop: 28, padding: 20, borderRadius: 10, borderWidth: 1, borderColor: '#293748', backgroundColor: '#111a24'},
   syncPanelCompact: {width: '100%', marginTop: 12, padding: 12, borderRadius: 7, borderWidth: 1, borderColor: '#293748', backgroundColor: '#111a24'},
+  loadingSettingsButton: {marginTop: 18},
   syncHeader: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10},
   syncHeading: {color: '#9ba9ba', fontSize: 11, fontWeight: '800', letterSpacing: 1.5},
   syncPercent: {color: '#e5d0a5', fontSize: 13, fontWeight: '700'},

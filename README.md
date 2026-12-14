@@ -9,7 +9,7 @@ Native LG webOS TV IPTV client built with **React Native 0.88.1** and `react-nat
 - Channel browsing with search, group filters, logos, and favourites.
 - Six-hour EPG timeline windows with date/time navigation across the loaded range, using the Dispatcharr EPG grid or XMLTV.
 - Native stream playback with back, play/pause, channel zapping, and recoverable error UI.
-- Settings includes a confirmed reset action to remove the saved service URL, credentials, and API token from the TV.
+- Settings can be opened during startup/refresh; its confirmed reset action stops the current sync and removes the saved service URL, credentials, and API token.
 - Manual and interval-based refresh; EPG failures are non-fatal to channel browsing.
 - Startup/refresh progress meter with stage-by-stage sync log (last 30 entries saved locally; credentials are redacted).
 - Channels are playable as soon as the channel feed loads; playback starts without waiting for XMLTV guide sync, which continues in the background.
@@ -30,7 +30,7 @@ npm test
 npm run package
 ```
 
-The package command builds the React Native bundle and webOS `.ipk` using `react-native-webos-core`; its output is `build/webos/com.local.webos-iptv-player.native_1.0.5_arm.ipk`. A prebuilt ARM package is checked into [`releases/`](releases/com.local.webos-iptv-player.native_1.0.5_arm.ipk), so you can download it directly from the repository without using GitHub Actions. The upstream scaffold targets ARM webOS TVs (its documented first test target is an LG C1-class device). Install with LG's `ares-install` tooling after registering the target TV.
+The package command builds the React Native bundle and webOS `.ipk` using `react-native-webos-core`; its output is `build/webos/com.local.webos-iptv-player.native_1.0.6_arm.ipk`. A prebuilt ARM package is checked into [`releases/`](releases/com.local.webos-iptv-player.native_1.0.6_arm.ipk), so you can download it directly from the repository without using GitHub Actions. The upstream scaffold targets ARM webOS TVs (its documented first test target is an LG C1-class device). Install with LG's `ares-install` tooling after registering the target TV.
 
 ## Configuration and data sources
 
