@@ -88,10 +88,13 @@ test('native settings: AsyncStorage token persistence and clear', async function
     setItem: async (key, value) => { values[key] = value; },
     removeItem: async key => { delete values[key]; }
   };
+  await settingsNative.save({ playlistSource: 'xtreme', serverUrl: 'http://tv.local', username: 'viewer', password: 'secret' }, storage);
   await settingsNative.saveToken({ access: 'access', refresh: 'refresh', exp: 123 }, storage);
   assert.deepStrictEqual(await settingsNative.loadToken(storage), { access: 'access', refresh: 'refresh', exp: 123 });
-  await settingsNative.clear(storage);
+  const defaults = await settingsNative.clear(storage);
+  assert.strictEqual(settingsNative.isConfigured(defaults), false);
   assert.strictEqual(await settingsNative.loadToken(storage), null);
+  assert.strictEqual(await settingsNative.load(storage).then(value => value.username), '');
 });
 
 test('Dispatcharr client: stream URL and native source selection', function () {

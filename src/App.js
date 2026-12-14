@@ -281,6 +281,28 @@ export default function App() {
   });
 
   const refresh = () => loadData(settings, {stayOnScreen: true, isRefresh: true});
+  const resetSavedSettings = useCallback(async () => {
+    const defaults = await settingsLib.clear(AsyncStorage);
+    setSettings(defaults);
+    setChannels([]);
+    setGroups({});
+    setLogos({});
+    setPrograms([]);
+    setEpgError('');
+    setSelectedId(null);
+    setPlayback(null);
+    setQuery('');
+    setActiveGroup('all');
+    setError('');
+    setStatus('');
+    setLoading(false);
+    setRefreshing(false);
+    setSyncProgress(0);
+    setSyncStartedAt(null);
+    setSyncElapsed(0);
+    setScreen('settings');
+  }, []);
+
   const saveSettings = async draft => {
     const normalized = settingsLib.normalize(draft);
     if (!settingsLib.isConfigured(normalized)) {
@@ -316,6 +338,7 @@ export default function App() {
           events={syncEvents}
           elapsed={syncElapsed}
           onSave={saveSettings}
+          onReset={resetSavedSettings}
           onBack={handleBack}
           canGoBack={!!(settings && settingsLib.isConfigured(settings) && channels.length)}
         />
@@ -335,9 +358,10 @@ export default function App() {
   );
 }
 
-function SettingsScreen({settings, error, status, loading, progress, events, elapsed, onSave, onBack, canGoBack}) {
+function SettingsScreen({settings, error, status, loading, progress, events, elapsed, onSave, onReset, onBack, canGoBack}) {
   const [draft, setDraft] = useState(settings);
   const [message, setMessage] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
   const source = draft.playlistSource || 'api';
   useEffect(() => { setDraft(settings); }, [settings]);
 
@@ -398,6 +422,13 @@ function SettingsScreen({settings, error, status, loading, progress, events, ela
           </Pressable>
           <Text style={styles.settingsFoot}>Sources: Dispatcharr API, Xtream Codes, or standard M3U.</Text>
         </View>
+        {confirmReset ? <View style={styles.resetConfirm}>
+          <Text style={styles.resetConfirmText}>Clear the saved server URL, username, password, and API token on this TV? Your favourites and sync history will stay.</Text>
+          <View style={styles.resetActions}>
+            <Pressable onPress={() => setConfirmReset(false)} style={({focused}) => [styles.secondaryButton, focused && styles.playerButtonFocused]}><Text style={styles.secondaryButtonText}>Keep settings</Text></Pressable>
+            <Pressable onPress={async () => { setConfirmReset(false); await onReset(); }} disabled={loading} style={({focused}) => [styles.resetButton, focused && styles.playerButtonFocused, loading && styles.disabledButton]}><Text style={styles.resetButtonText}>Clear saved setup</Text></Pressable>
+          </View>
+        </View> : <Pressable onPress={() => { setMessage(''); setConfirmReset(true); }} disabled={loading} style={({focused}) => [styles.resetLink, focused && styles.playerButtonFocused, loading && styles.disabledButton]}><Text style={styles.resetLinkText}>Clear saved setup…</Text></Pressable>}
       </View>
     </ScrollView>
   );
@@ -743,6 +774,15 @@ const styles = StyleSheet.create({
   fieldLabel: {color: '#a7b2c0', fontSize: 13, fontWeight: '600', marginBottom: 7},
   input: {height: 50, color: '#fff', fontSize: 17, backgroundColor: '#0b1119', borderWidth: 1, borderColor: '#344152', borderRadius: 6, paddingHorizontal: 14},
   formActions: {marginTop: 25, flexDirection: 'row', alignItems: 'center', gap: 20},
+  resetLink: {alignSelf: 'flex-start', marginTop: 22, paddingHorizontal: 10, paddingVertical: 9, borderRadius: 5},
+  resetLinkText: {color: '#e49b91', fontSize: 13, fontWeight: '600'},
+  resetConfirm: {marginTop: 20, padding: 16, borderWidth: 1, borderColor: '#704447', borderRadius: 6, backgroundColor: '#24191c'},
+  resetConfirmText: {color: '#f2d4d1', fontSize: 13, lineHeight: 19},
+  resetActions: {flexDirection: 'row', gap: 12, marginTop: 14},
+  secondaryButton: {minHeight: 40, paddingHorizontal: 16, justifyContent: 'center', borderWidth: 1, borderColor: '#425064', borderRadius: 5},
+  secondaryButtonText: {color: '#d4dce5', fontSize: 13, fontWeight: '600'},
+  resetButton: {minHeight: 40, paddingHorizontal: 16, justifyContent: 'center', backgroundColor: '#8d3f42', borderRadius: 5},
+  resetButtonText: {color: '#fff', fontSize: 13, fontWeight: '700'},
   primaryButton: {minHeight: 52, paddingHorizontal: 24, borderRadius: 6, backgroundColor: '#d8bd83', alignItems: 'center', justifyContent: 'center'},
   focusedButton: {borderWidth: 2, borderColor: '#fff1c7'},
   primaryButtonText: {fontSize: 16, fontWeight: '700', color: '#171810'},
