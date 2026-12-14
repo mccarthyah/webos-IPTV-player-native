@@ -39,19 +39,30 @@
     };
   }
 
-  async function loadData(settings, storage) {
+  function reportProgress(onProgress, progress, stage, message, kind) {
+    if (typeof onProgress !== 'function') return;
+    try { onProgress({ progress: progress, stage: stage, message: message, kind: kind || 'info', at: Date.now() }); } catch (e) {}
+  }
+
+  async function loadData(settings, storage, onProgress) {
+    reportProgress(onProgress, 3, 'connect', 'Preparing service connection.');
     var store = (settings && settings.playlistSource === 'api') ? await createTokenStore(storage) : null;
     var client = makeClient(settings, store);
+    reportProgress(onProgress, 8, 'auth', 'Checking account access.');
     await client.ensureToken();
 
+    reportProgress(onProgress, 18, 'channels', 'Requesting channel list.');
     var rawChannels = await client.listChannels();
     var channels = (rawChannels || []).filter(function (channel) {
       return channel && !(util && util.channelIsHidden && util.channelIsHidden(channel));
     });
     if (util && util.sortChannels) channels = util.sortChannels(channels);
+    reportProgress(onProgress, 34, 'channels', 'Received ' + channels.length + ' channels.');
 
     var groupList = [];
+    reportProgress(onProgress, 39, 'groups', 'Requesting channel categories.');
     try { groupList = await client.listGroups(); } catch (e) { groupList = []; }
+    reportProgress(onProgress, 49, 'groups', 'Received ' + (groupList || []).length + ' categories.');
     var groups = {};
     (groupList || []).forEach(function (group) {
       if (group && group.id != null) groups[String(group.id)] = group.name || ('Group ' + group.id);
@@ -62,10 +73,12 @@
       var logoIds = Array.from(new Set(channels.map(function (channel) {
         return channel.effective_logo_id != null ? channel.effective_logo_id : channel.logo_id;
       }).filter(function (id) { return id != null; })));
+      if (logoIds.length) reportProgress(onProgress, 56, 'logos', 'Loading ' + logoIds.length + ' channel logos.');
       try {
         var logoList = await client.listLogos(logoIds);
         (logoList || []).forEach(function (logo) { if (logo && logo.id != null) logos[String(logo.id)] = logo; });
       } catch (e) { /* logos are optional */ }
+      if (logoIds.length) reportProgress(onProgress, 62, 'logos', 'Loaded ' + Object.keys(logos).length + ' channel logos.');
     }
 
     var programs = [];
@@ -77,17 +90,24 @@
     var end = now + (Number(settings && settings.gridDays) || 1) * 86400000;
     try {
       if (settings && settings.playlistSource === 'api' && settings.epgSource !== 'xmltv') {
+        reportProgress(onProgress, 68, 'guide', 'Requesting programme guide.');
         programs = await client.getGrid(start, end);
       } else {
+        reportProgress(onProgress, 68, 'guide', 'Downloading XMLTV programme guide.');
         var xml = await client.fetchXmlTv(settings && settings.playlistSource === 'api' ? settings.epgProfile : null, settings && settings.gridDays);
+        reportProgress(onProgress, 82, 'parse', 'Guide downloaded (' + String(xml || '').length.toLocaleString() + ' characters); parsing listings.');
         var parsed = xmlparser.parseXmlTv(xml);
         if (parsed.error) throw new Error(parsed.error);
         programs = parsed.programs || [];
       }
+      reportProgress(onProgress, 93, 'guide', 'Loaded ' + programs.length + ' programme listings.');
     } catch (error) {
       epgError = error && error.message ? error.message : 'EPG is unavailable.';
+      reportProgress(onProgress, 92, 'guide', 'Guide unavailable; continuing with channels.', 'warning');
     }
 
+    reportProgress(onProgress, 97, 'finish', 'Finalizing channel list.');
+    reportProgress(onProgress, 100, 'complete', 'Sync complete: ' + channels.length + ' channels, ' + programs.length + ' guide listings.');
     return { channels: channels, groups: groups, logos: logos, programs: programs, epgError: epgError, client: client };
   }
 

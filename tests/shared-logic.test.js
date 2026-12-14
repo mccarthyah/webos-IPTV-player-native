@@ -104,6 +104,7 @@ test('native data: Dispatcharr loads channels, groups, logo and EPG', async func
   };
   var now = Date.now();
   var jwt = `header.${Buffer.from(JSON.stringify({ exp: Math.floor(now / 1000) + 3600 })).toString('base64url')}.signature`;
+  var progressEvents = [];
   global.fetch = async function (url, options) {
     url = String(url);
     if (url.endsWith('/api/accounts/token/')) return response({ access: jwt, refresh: 'refresh-token' });
@@ -114,12 +115,15 @@ test('native data: Dispatcharr loads channels, groups, logo and EPG', async func
     throw new Error(`Unexpected request: ${url}`);
   };
   try {
-    var result = await dataNative.loadData({ playlistSource: 'api', serverUrl: 'http://tv.local', username: 'user', password: 'pass', epgSource: 'api', gridPrevHours: 1, gridDays: 1 }, storage);
+    var result = await dataNative.loadData({ playlistSource: 'api', serverUrl: 'http://tv.local', username: 'user', password: 'pass', epgSource: 'api', gridPrevHours: 1, gridDays: 1 }, storage, event => progressEvents.push(event));
     assert.strictEqual(result.channels.length, 1);
     assert.strictEqual(result.groups['2'], 'News');
     assert.strictEqual(result.logos['4'].cache_url, 'http://tv.local/logo/4');
     assert.strictEqual(result.programs[0].title, 'The Bulletin');
     assert.strictEqual(result.epgError, '');
+    assert.ok(progressEvents.some(event => event.stage === 'channels'));
+    assert.ok(progressEvents.some(event => event.stage === 'guide'));
+    assert.strictEqual(progressEvents[progressEvents.length - 1].progress, 100);
     assert.ok(result.client.streamUrl(result.channels[0]).endsWith('/stream/stream-7'));
     assert.ok(await settingsNative.loadToken(storage));
   } finally {

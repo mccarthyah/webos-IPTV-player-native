@@ -10,6 +10,7 @@ Native LG webOS TV IPTV client built with **React Native 0.88.1** and `react-nat
 - Six-hour EPG timeline windows with date/time navigation across the loaded range, using the Dispatcharr EPG grid or XMLTV.
 - Native stream playback with back, play/pause, channel zapping, and recoverable error UI.
 - Manual and interval-based refresh; EPG failures are non-fatal to channel browsing.
+- Startup/refresh progress meter with stage-by-stage sync log (last 30 entries saved locally; credentials are redacted).
 - Node-testable playlist, XMLTV/EPG, auth, settings, and URL logic under `src/lib/`.
 - webOS native manifest, icons, and bundled licensing notices under `webos/`.
 

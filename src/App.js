@@ -11,6 +11,7 @@ import util from './lib/util';
 import epg from './lib/epg';
 
 const FAVORITES_KEY = 'webos-iptv.native.favorites.v1';
+const SYNC_LOG_KEY = 'webos-iptv.native.sync-log.v1';
 const FALLBACK_COLOR = '#4fc3f7';
 const HOUR_MS = 60 * 60 * 1000;
 const GUIDE_WINDOW_HOURS = 6;
@@ -37,11 +38,17 @@ export default function App() {
   const [status, setStatus] = useState('Starting…');
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [syncProgress, setSyncProgress] = useState(0);
+  const [syncEvents, setSyncEvents] = useState([]);
+  const [syncStartedAt, setSyncStartedAt] = useState(null);
+  const [syncElapsed, setSyncElapsed] = useState(0);
   const [now, setNow] = useState(Date.now());
   const active = useRef(true);
   const visibleChannelsRef = useRef([]);
   const rowRefs = useRef([]);
   const listRef = useRef(null);
+  const syncEventsRef = useRef([]);
+  const syncLogWrite = useRef(Promise.resolve());
 
   const programMap = useMemo(() => epg.buildChannelProgramMap(channels, programs), [channels, programs]);
   const sortedGroups = useMemo(() => Object.entries(groups).sort((a, b) => a[1].localeCompare(b[1])), [groups]);
@@ -58,14 +65,38 @@ export default function App() {
   visibleChannelsRef.current = visibleChannels;
   const selectedIndex = visibleChannels.findIndex(channel => channelKey(channel) === selectedId);
 
+  const appendSyncEvent = useCallback(event => {
+    const next = [...syncEventsRef.current, {
+      message: safeSyncMessage(event?.message || event?.stage || 'Working…'),
+      at: event?.at || Date.now(),
+      kind: event?.kind || 'info',
+    }].slice(-30);
+    syncEventsRef.current = next;
+    setSyncEvents(next);
+    syncLogWrite.current = syncLogWrite.current.catch(() => {}).then(() =>
+      AsyncStorage.setItem(SYNC_LOG_KEY, JSON.stringify(next)),
+    ).catch(() => {});
+  }, []);
+
+  const recordSyncProgress = useCallback(event => {
+    if (!event) return;
+    setSyncProgress(Math.max(0, Math.min(100, Number(event.progress) || 0)));
+    if (event.message) setStatus(event.message);
+    appendSyncEvent(event);
+  }, [appendSyncEvent]);
+
   const loadData = useCallback(async (nextSettings, {stayOnScreen = false, isRefresh = false} = {}) => {
     if (!nextSettings) return;
     setLoading(true);
     setRefreshing(isRefresh);
     setError('');
+    setSyncProgress(0);
+    setSyncStartedAt(Date.now());
+    setSyncElapsed(0);
+    appendSyncEvent({message: isRefresh ? 'Refresh started.' : 'Initial sync started.', at: Date.now(), kind: 'info'});
     setStatus(isRefresh ? 'Refreshing channels and guide…' : 'Connecting to your TV service…');
     try {
-      const result = await dataLib.loadData(nextSettings, AsyncStorage);
+      const result = await dataLib.loadData(nextSettings, AsyncStorage, recordSyncProgress);
       if (!active.current) return;
       setChannels(result.channels || []);
       setGroups(result.groups || {});
@@ -79,12 +110,13 @@ export default function App() {
       if (!active.current) return;
       const message = e?.message || String(e);
       setError(message);
+      appendSyncEvent({message: 'Sync failed: ' + message, at: Date.now(), kind: 'error'});
       setStatus('');
       if (!stayOnScreen) setScreen('settings');
     } finally {
       if (active.current) { setLoading(false); setRefreshing(false); }
     }
-  }, []);
+  }, [recordSyncProgress, appendSyncEvent]);
 
   const importLaunchSetup = useCallback(async rawSettings => {
     const next = settingsLib.normalize(rawSettings);
@@ -117,16 +149,29 @@ export default function App() {
   }, [importLaunchSetup]);
 
   useEffect(() => {
+    if (!loading || syncStartedAt == null) return undefined;
+    const updateElapsed = () => setSyncElapsed(Math.max(0, Math.floor((Date.now() - syncStartedAt) / 1000)));
+    updateElapsed();
+    const timer = setInterval(updateElapsed, 1000);
+    return () => clearInterval(timer);
+  }, [loading, syncStartedAt]);
+
+  useEffect(() => {
     active.current = true;
     (async () => {
       try {
         const launchParams = getLaunchParams();
         const hasLaunchSetup = Object.prototype.hasOwnProperty.call(launchParams || {}, 'iptvSetup');
         const launchSettings = settingsLib.fromLaunchParams(launchParams);
-        const [storedSettings, rawFavorites] = await Promise.all([
-          settingsLib.load(AsyncStorage), AsyncStorage.getItem(FAVORITES_KEY),
+        const [storedSettings, rawFavorites, rawSyncLog] = await Promise.all([
+          settingsLib.load(AsyncStorage), AsyncStorage.getItem(FAVORITES_KEY), AsyncStorage.getItem(SYNC_LOG_KEY),
         ]);
         if (!active.current) return;
+        try {
+          const savedEvents = rawSyncLog ? JSON.parse(rawSyncLog) : [];
+          syncEventsRef.current = Array.isArray(savedEvents) ? savedEvents.slice(-30) : [];
+          setSyncEvents(syncEventsRef.current);
+        } catch { syncEventsRef.current = []; setSyncEvents([]); }
         if (hasLaunchSetup && (!launchSettings || !settingsLib.isConfigured(launchSettings))) {
           setSettings(storedSettings);
           setError('SSH setup parameters are incomplete. Include a valid source, server URL, username, and password.');
@@ -239,18 +284,22 @@ export default function App() {
     selectedId, onSelect: setSelectedId, onOpen: channel => openPlayer(channel, screen),
     favoriteIds, onToggleFavorite: toggleFavorite, refreshing, onRefresh: refresh,
     query, onQuery: setQuery, activeGroup, onGroup: setActiveGroup,
-    sortedGroups, epgError, error, loading, listRef, rowRefs,
+    sortedGroups, epgError, error, loading, syncProgress, syncEvents, syncElapsed, listRef, rowRefs,
   };
 
   return (
     <View style={styles.root}>
       <StatusBar hidden />
-      {screen === 'boot' && <LoadingScreen title="IPTV Player" detail={status} />}
+      {screen === 'boot' && <LoadingScreen title="IPTV Player" detail={status} progress={syncProgress} events={syncEvents} elapsed={syncElapsed} />}
       {screen === 'settings' && (
         <SettingsScreen
           settings={settings || settingsLib.defaults()}
           error={error}
           status={loading ? status : ''}
+          loading={loading}
+          progress={syncProgress}
+          events={syncEvents}
+          elapsed={syncElapsed}
           onSave={saveSettings}
           onBack={handleBack}
           canGoBack={!!(settings && settingsLib.isConfigured(settings) && channels.length)}
@@ -271,7 +320,7 @@ export default function App() {
   );
 }
 
-function SettingsScreen({settings, error, status, onSave, onBack, canGoBack}) {
+function SettingsScreen({settings, error, status, loading, progress, events, elapsed, onSave, onBack, canGoBack}) {
   const [draft, setDraft] = useState(settings);
   const [message, setMessage] = useState('');
   const source = draft.playlistSource || 'api';
@@ -327,6 +376,7 @@ function SettingsScreen({settings, error, status, onSave, onBack, canGoBack}) {
         {message ? <Text style={styles.noticeText}>{message}</Text> : null}
         {status ? <Text style={styles.noticeText}>{status}</Text> : null}
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        {events && events.length > 0 ? <SyncProgressPanel progress={progress} events={events} elapsed={elapsed} loading={loading} compact /> : null}
         <View style={styles.formActions}>
           <Pressable onPress={save} disabled={!!status} style={({focused}) => [styles.primaryButton, focused && styles.focusedButton, status && styles.disabledButton]}>
             {status ? <ActivityIndicator color="#071018" /> : <Text style={styles.primaryButtonText}>Save & load channels</Text>}
@@ -351,6 +401,7 @@ function ChannelsScreen(props) {
     <TopBar title={title} active={title === 'Favourites' ? 'favorites' : 'channels'} onChannels={onSelectAll} onGuide={onGuide} onFavorites={onFavorites} onSettings={onSettings} onRefresh={props.onRefresh} refreshing={props.refreshing} />
     {props.error ? <NoticeBanner text={`Refresh failed: ${props.error}`} error /> : null}
     {props.epgError ? <NoticeBanner text={`Guide data is unavailable: ${props.epgError}`} /> : null}
+    {props.loading && props.channels.length > 0 ? <SyncProgressPanel progress={props.syncProgress} events={props.syncEvents} elapsed={props.syncElapsed} loading compact /> : null}
     <View style={styles.searchRow}>
       <TextInput style={styles.searchInput} value={props.query} onChangeText={props.onQuery} placeholder="Search channels or groups" placeholderTextColor="#778396" returnKeyType="search" />
       {props.query ? <Pressable onPress={() => props.onQuery('')} style={styles.clearSearch}><Text style={styles.clearSearchText}>Clear</Text></Pressable> : null}
@@ -360,7 +411,7 @@ function ChannelsScreen(props) {
       <ChoiceButton label="All groups" active={props.activeGroup === 'all'} onPress={() => props.onGroup('all')} compact />
       {props.sortedGroups.map(([id, name]) => <ChoiceButton key={id} label={name} active={props.activeGroup === name} onPress={() => props.onGroup(name)} compact />)}
     </ScrollView>
-    {props.loading && !props.channels.length ? <LoadingScreen title="Loading channels" detail="Fetching your lineup and guide…" /> : props.channels.length ? <FlatList
+    {props.loading && !props.channels.length ? <LoadingScreen title="Loading channels" detail="Fetching your lineup and guide…" progress={props.syncProgress} events={props.syncEvents} elapsed={props.syncElapsed} /> : props.channels.length ? <FlatList
       ref={props.listRef} data={props.channels} keyExtractor={channelKey} extraData={`${props.selectedId}|${props.favoriteIds.join(',')}|${props.programs.length}`}
       contentContainerStyle={styles.channelList} showsVerticalScrollIndicator={false}
       onScrollToIndexFailed={info => setTimeout(() => props.listRef.current?.scrollToIndex?.({index: info.index, animated: true}), 250)}
@@ -494,7 +545,49 @@ function ChoiceButton({label, active, onPress, compact}) {
 }
 function NoticeBanner({text, error: isError}) { return <View style={[styles.noticeBanner, isError && styles.errorBanner]}><Text style={[styles.noticeBannerText, isError && styles.errorBannerText]}>{text}</Text></View>; }
 function EmptyState({title, detail}) { return <View style={styles.empty}><Text style={styles.emptyTitle}>{title}</Text><Text style={styles.emptyDetail}>{detail}</Text></View>; }
-function LoadingScreen({title, detail}) { return <View style={styles.center}><ActivityIndicator size="large" color={FALLBACK_COLOR}/><Text style={[styles.big, {marginTop: 22}]}>{title}</Text><Text style={styles.dim}>{detail}</Text></View>; }
+function LoadingScreen({title, detail, progress, events, elapsed}) {
+  return <View style={styles.center}>
+    <ActivityIndicator size="large" color={FALLBACK_COLOR}/>
+    <Text style={[styles.big, {marginTop: 22}]}>{title}</Text>
+    <Text style={styles.dim}>{detail}</Text>
+    {events && events.length > 0 ? <SyncProgressPanel progress={progress} events={events} elapsed={elapsed} loading /> : null}
+  </View>;
+}
+function SyncProgressPanel({progress, events, elapsed, loading, compact}) {
+  const percent = Math.max(0, Math.min(100, Number(progress) || 0));
+  const recent = (events || []).slice(-5);
+  return <View style={compact ? styles.syncPanelCompact : styles.syncPanel}>
+    <View style={styles.syncHeader}>
+      <Text style={styles.syncHeading}>SYNC DETAILS</Text>
+      <Text style={styles.syncPercent}>{Math.round(percent)}%  ·  {formatElapsed(elapsed)}</Text>
+    </View>
+    <View style={styles.syncTrack}><View style={[styles.syncFill, {width: `${percent}%`}]} /></View>
+    <View style={styles.syncEvents}>
+      {recent.map((event, index) => <View key={`${event.at || index}-${index}`} style={styles.syncEventRow}>
+        <Text style={styles.syncTime}>{formatLogTime(event.at)}</Text>
+        <Text style={[styles.syncBullet, event.kind === 'error' && styles.syncError, event.kind === 'warning' && styles.syncWarning]}>{event.kind === 'error' ? '×' : event.kind === 'warning' ? '!' : '•'}</Text>
+        <Text numberOfLines={2} style={[styles.syncEventText, event.kind === 'error' && styles.syncError]}>{event.message}</Text>
+      </View>)}
+      {loading && recent.length === 0 ? <Text style={styles.syncEventText}>Waiting for the first server response…</Text> : null}
+    </View>
+  </View>;
+}
+function safeSyncMessage(value) {
+  return String(value || '')
+    .replace(/(https?:\/\/)[^/\s:@]+:[^/\s@]+@/gi, '$1[redacted]@')
+    .replace(/([?&](?:username|password|token|access_token)=)[^&\s]*/gi, '$1[redacted]')
+    .slice(0, 220);
+}
+function formatElapsed(seconds) {
+  const value = Math.max(0, Number(seconds) || 0);
+  const minutes = Math.floor(value / 60);
+  const remainder = value % 60;
+  return minutes ? `${minutes}m ${String(remainder).padStart(2, '0')}s` : `${remainder}s`;
+}
+function formatLogTime(value) {
+  try { return new Date(value).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'}); }
+  catch (e) { return ''; }
+}
 function BottomHint({count, guide}) { return <View style={styles.bottomHint}><Text style={styles.bottomHintText}>{count} CHANNELS</Text><Text style={styles.bottomHintText}>{guide ? 'OK WATCH  ·  BACK CHANNELS' : '↑ ↓ BROWSE  ·  OK WATCH  ·  BACK'}</Text></View>; }
 function floorGuideWindow(value) { return Math.floor(value / GUIDE_WINDOW_MS) * GUIDE_WINDOW_MS; }
 function getGroupName(channel, groups) {
@@ -520,6 +613,20 @@ const styles = StyleSheet.create({
   center: {flex: 1, alignItems: 'center', justifyContent: 'center', padding: 50, backgroundColor: '#0b1016'},
   big: {color: '#edf2f8', fontSize: 38, fontWeight: '700'},
   dim: {color: '#95a2b5', fontSize: 20, marginTop: 8},
+  syncPanel: {width: 760, maxWidth: '92%', marginTop: 28, padding: 20, borderRadius: 10, borderWidth: 1, borderColor: '#293748', backgroundColor: '#111a24'},
+  syncPanelCompact: {width: '100%', marginTop: 12, padding: 12, borderRadius: 7, borderWidth: 1, borderColor: '#293748', backgroundColor: '#111a24'},
+  syncHeader: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10},
+  syncHeading: {color: '#9ba9ba', fontSize: 11, fontWeight: '800', letterSpacing: 1.5},
+  syncPercent: {color: '#e5d0a5', fontSize: 13, fontWeight: '700'},
+  syncTrack: {height: 8, backgroundColor: '#243141', borderRadius: 5, overflow: 'hidden'},
+  syncFill: {height: 8, backgroundColor: '#50c4f2', borderRadius: 5},
+  syncEvents: {marginTop: 10, gap: 4},
+  syncEventRow: {flexDirection: 'row', alignItems: 'flex-start', gap: 7},
+  syncTime: {width: 60, color: '#647487', fontSize: 10, lineHeight: 17, fontVariant: ['tabular-nums']},
+  syncBullet: {color: '#6fb8d6', width: 13, fontSize: 14, fontWeight: '800'},
+  syncWarning: {color: '#e5bf69'},
+  syncError: {color: '#ff9f9a'},
+  syncEventText: {color: '#aab7c6', fontSize: 12, lineHeight: 17, flexShrink: 1},
   title: {color: '#edf2f8', fontSize: 40, fontWeight: '700'},
   subTitle: {color: '#9ba8b9', fontSize: 19, marginTop: 10},
   topBar: {height: 92, paddingHorizontal: 42, borderBottomWidth: 1, borderBottomColor: '#212c3a', backgroundColor: '#101720', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},

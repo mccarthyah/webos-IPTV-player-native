@@ -20,6 +20,7 @@ This repository is the standalone React Native webOS IPTV client based on the `n
 - XMLTV EPG for Xtream/M3U; Dispatcharr EPG grid or XMLTV profile. Guide shows six-hour timeline windows with navigation through the loaded range.
 - Native video playback, remote play/pause/back, and channel up/down switching.
 - EPG errors do not block channel browsing; stream errors have retry feedback.
+- Sync screen shows stage-based progress and keeps the last 30 credential-redacted sync events locally.
 
 ## Remaining validation
 
