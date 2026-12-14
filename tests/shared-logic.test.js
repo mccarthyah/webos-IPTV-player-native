@@ -50,6 +50,17 @@ test('settings: normalize + per-source isConfigured', function () {
   assert.ok(settings.isConfigured({ playlistSource: 'api', serverUrl: 'http://h:9191', username: 'u', password: 'p', epgSource: 'xmltv', epgProfile: 'family' }));
 });
 
+test('settings: normalize SSH launch setup parameters', function () {
+  var imported = settings.fromLaunchParams({
+    iptvSetup: { playlistSource: 'xtreme', serverUrl: 'http://tv.local:9191/', username: 'viewer', password: 'secret' }
+  });
+  assert.deepStrictEqual(imported, Object.assign(settings.defaults(), {
+    playlistSource: 'xtreme', serverUrl: 'http://tv.local:9191', username: 'viewer', password: 'secret'
+  }));
+  assert.strictEqual(settings.fromLaunchParams({}), null);
+  assert.strictEqual(settings.fromLaunchParams({ iptvSetup: 'not-an-object' }), null);
+});
+
 test('settings: playlistUrl derivation', function () {
   assert.strictEqual(settings.playlistUrl({ playlistSource: 'm3u', serverUrl: 'http://h:9191/' }), 'http://h:9191/output/m3u');
   assert.strictEqual(settings.epgUrl({ playlistSource: 'm3u', serverUrl: 'http://h:9191' }), 'http://h:9191/output/epg');

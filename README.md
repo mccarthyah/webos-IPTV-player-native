@@ -39,6 +39,16 @@ On first launch choose a source and enter its connection details:
 
 Credentials and settings are kept on the device using AsyncStorage. Do not commit provider credentials or playlist URLs. AsyncStorage is device-local storage and is not an encrypted credential vault.
 
+### One-time setup from an SSH shell
+
+The app accepts an `iptvSetup` launch parameter. From an SSH shell on the TV, launch it with the source and credentials below; it saves them to AsyncStorage and starts the same initial channel/EPG sync as **Save & load channels**, without entering settings on the TV:
+
+```sh
+luna-send -n 1 -f luna://com.webos.applicationManager/launch '{"id":"com.local.webos-iptv-player.native","params":{"iptvSetup":{"playlistSource":"xtreme","serverUrl":"http://server:port","username":"YOUR_USER","password":"YOUR_PASSWORD"}}}'
+```
+
+Replace the sample server and credentials. Supported `playlistSource` values are `xtreme`, `api`, and `m3u`; for M3U provide `playlistUrl` instead of `serverUrl`/account credentials. This app will still open on the TV and show its sync status. Launch parameters contain the credentials, so do not post the full command or its logs publicly. This mechanism never writes provider credentials into the repository.
+
 ## TV remote controls
 
 - **Channels / guide:** arrows move focus, OK opens the focused channel, Back returns.

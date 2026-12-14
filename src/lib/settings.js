@@ -92,6 +92,12 @@
     return origin(playlistUrl(s)) + '/output/epg';
   }
 
+  function fromLaunchParams(params) {
+    var raw = params && params.iptvSetup;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    return normalize(raw);
+  }
+
   async function load(storage) {
     try {
       var raw = await backend(storage).getItem(SETTINGS_KEY);
@@ -135,6 +141,7 @@
     defaults: defaults,
     normalize: normalize,
     isConfigured: isConfigured,
+    fromLaunchParams: fromLaunchParams,
     playlistUrl: playlistUrl,
     epgUrl: epgUrl,
     load: load,

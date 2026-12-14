@@ -4,7 +4,7 @@ import {
   StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {Video, useTVEventHandler} from 'react-native-webos-core';
+import {Video, useTVEventHandler, getLaunchParams, addRelaunchListener} from 'react-native-webos-core';
 import settingsLib from './lib/settings';
 import dataLib from './lib/data';
 import util from './lib/util';
@@ -86,13 +86,56 @@ export default function App() {
     }
   }, []);
 
+  const importLaunchSetup = useCallback(async rawSettings => {
+    const next = settingsLib.normalize(rawSettings);
+    if (!settingsLib.isConfigured(next)) {
+      setError('SSH setup parameters are incomplete. Include a valid source, server URL, username, and password.');
+      setStatus('');
+      setScreen('settings');
+      return;
+    }
+    const saved = await settingsLib.save(next, AsyncStorage);
+    setSettings(saved);
+    setActiveGroup('all');
+    setQuery('');
+    await loadData(saved);
+  }, [loadData]);
+
+  useEffect(() => {
+    const subscription = addRelaunchListener(params => {
+      if (!Object.prototype.hasOwnProperty.call(params || {}, 'iptvSetup')) return;
+      const imported = settingsLib.fromLaunchParams(params);
+      if (!imported || !settingsLib.isConfigured(imported)) {
+        setError('SSH setup parameters are incomplete. Include a valid source, server URL, username, and password.');
+        setStatus('');
+        setScreen('settings');
+        return;
+      }
+      importLaunchSetup(imported).catch(error => setError(error?.message || String(error)));
+    });
+    return () => subscription.remove();
+  }, [importLaunchSetup]);
+
   useEffect(() => {
     active.current = true;
     (async () => {
       try {
-        const [saved, rawFavorites] = await Promise.all([
+        const launchParams = getLaunchParams();
+        const hasLaunchSetup = Object.prototype.hasOwnProperty.call(launchParams || {}, 'iptvSetup');
+        const launchSettings = settingsLib.fromLaunchParams(launchParams);
+        const [storedSettings, rawFavorites] = await Promise.all([
           settingsLib.load(AsyncStorage), AsyncStorage.getItem(FAVORITES_KEY),
         ]);
+        if (!active.current) return;
+        if (hasLaunchSetup && (!launchSettings || !settingsLib.isConfigured(launchSettings))) {
+          setSettings(storedSettings);
+          setError('SSH setup parameters are incomplete. Include a valid source, server URL, username, and password.');
+          setStatus('');
+          setFavoritesLoaded(true);
+          setScreen('settings');
+          return;
+        }
+        const saved = hasLaunchSetup ? await settingsLib.save(launchSettings, AsyncStorage) : storedSettings;
         if (!active.current) return;
         setSettings(saved);
         try { const parsed = rawFavorites ? JSON.parse(rawFavorites) : []; setFavoriteIds(Array.isArray(parsed) ? parsed : []); } catch { setFavoriteIds([]); }
