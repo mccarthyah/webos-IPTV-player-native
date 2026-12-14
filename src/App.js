@@ -269,6 +269,12 @@ export default function App() {
     if (screen === 'channels' || screen === 'guide' || screen === 'favorites') {
       if (key === 'channelUp') focusChannel(selectedIndex < 0 ? visibleChannelsRef.current.length - 1 : selectedIndex - 1);
       else if (key === 'channelDown') focusChannel(selectedIndex < 0 ? 0 : selectedIndex + 1);
+    } else if (screen === 'player' && channels.length && (key === 'channelUp' || key === 'channelDown')) {
+      const current = channels.findIndex(channel => channelKey(channel) === channelKey(playback));
+      const direction = key === 'channelUp' ? -1 : 1;
+      const next = channels[(Math.max(0, current) + direction + channels.length) % channels.length];
+      setPlayback(next);
+      setSelectedId(channelKey(next));
     } else if (screen === 'settings' && key === 'back') {
       if (settings && settingsLib.isConfigured(settings) && channels.length) setScreen('channels');
     }
@@ -547,6 +553,64 @@ const GuideRow = React.forwardRef(function GuideRow({channel, groups, now, progr
   </View>;
 });
 
+function PlayerScreen({channel, channels, groups, settings, programMap, now, favoriteIds, onToggleFavorite, onBack, onChangeChannel}) {
+  const [loadError, setLoadError] = useState('');
+  const [buffering, setBuffering] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const streamUrl = useMemo(() => {
+    try { return dataLib.makeClient(settings).streamUrl(channel); }
+    catch (e) { return null; }
+  }, [settings, channel, attempt]);
+  const channelIndex = channels.findIndex(item => channelKey(item) === channelKey(channel));
+  const programList = programsFor(channel, programMap);
+  const currentProgram = epg.programAt(programList, now);
+  const nextProgram = epg.nextProgram(programList, now);
+  const favorite = favoriteIds.includes(channelKey(channel));
+  const moveChannel = delta => {
+    if (!channels.length || typeof onChangeChannel !== 'function') return;
+    const next = (Math.max(0, channelIndex) + delta + channels.length) % channels.length;
+    setLoadError('');
+    setBuffering(true);
+    setAttempt(value => value + 1);
+    onChangeChannel(channels[next]);
+  };
+  return <View style={styles.playerRoot}>
+    {streamUrl ? <Video
+      key={`${channelKey(channel)}-${attempt}`}
+      source={{uri: streamUrl}}
+      style={styles.video}
+      resizeMode="contain"
+      paused={false}
+      repeat
+      loadTimeout={45000}
+      onLoad={() => { setBuffering(false); setLoadError(''); }}
+      onBuffer={event => setBuffering(!!event?.isBuffering)}
+      onError={event => { setBuffering(false); setLoadError(event?.error?.errorText || event?.error?.errorString || 'The stream could not be played.'); }}
+    /> : null}
+    {buffering && !loadError ? <View pointerEvents="none" style={styles.playerLoading}><ActivityIndicator size="large" color={FALLBACK_COLOR}/><Text style={styles.playerLoadingText}>Starting live stream…</Text></View> : null}
+    {loadError || !streamUrl ? <View style={styles.playerFailure}><Text style={styles.playerFailureTitle}>Stream unavailable</Text><Text style={styles.playerFailureText}>{loadError || 'No stream URL is available for this channel.'}</Text><Pressable onPress={() => { setLoadError(''); setBuffering(true); setAttempt(value => value + 1); }} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>Retry</Text></Pressable></View> : null}
+    <View style={styles.playerTop}>
+      <Pressable onPress={onBack} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>‹  Channels</Text></Pressable>
+      <View style={styles.playerActions}>
+        <Pressable onPress={() => moveChannel(-1)} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>‹ Previous</Text></Pressable>
+        <Pressable onPress={() => moveChannel(1)} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>Next ›</Text></Pressable>
+        <Pressable onPress={() => onToggleFavorite(channel)} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>{favorite ? '♥ Favourite' : '♡ Favourite'}</Text></Pressable>
+      </View>
+    </View>
+    <View pointerEvents="none" style={styles.playerBottom}>
+      <View style={styles.playerInfo}>
+        <Text style={styles.playerChannelNumber}>{channel.effective_channel_number ?? channel.channel_number ?? channelIndex + 1}  ·  {getGroupName(channel, groups) || 'LIVE'}</Text>
+        <Text numberOfLines={1} style={styles.playerChannelTitle}>{channel.effective_name || channel.name || 'Live channel'}</Text>
+        <View style={styles.playerLive}><View style={styles.liveDot}/><Text style={styles.playerLiveText}>{buffering ? 'CONNECTING' : 'LIVE'}</Text></View>
+        {currentProgram ? <Text numberOfLines={1} style={styles.playerProgram}>{util.fmtClock(currentProgram.startMs)}  {currentProgram.title || 'Live programme'}</Text> : null}
+        {nextProgram ? <Text numberOfLines={1} style={styles.playerNext}>NEXT  {util.fmtClock(nextProgram.startMs)}  ·  {nextProgram.title || 'Untitled'}</Text> : null}
+        {loadError ? <Text style={styles.playerErrorText}>{loadError}</Text> : null}
+      </View>
+    </View>
+    <Text pointerEvents="none" style={styles.playerHint}>BACK  CHANNELS  ·  CHANNEL UP/DOWN TO ZAP</Text>
+  </View>;
+}
+
 function ActionButton({label, onPress, active, disabled}) {
   return <Pressable onPress={onPress} disabled={disabled} style={({focused}) => [styles.actionButton, active && styles.actionButtonActive, focused && styles.actionButtonFocused, disabled && styles.disabledButton]}><Text style={[styles.actionText, active && styles.actionTextActive]}>{label}</Text></Pressable>;
 }
@@ -745,6 +809,13 @@ const styles = StyleSheet.create({
   bottomHintText: {color: '#68778a', fontSize: 9, letterSpacing: 1.1},
   playerRoot: {flex: 1, backgroundColor: '#000'},
   video: {flex: 1},
+  playerLoading: {position: 'absolute', top: '42%', left: 0, right: 0, zIndex: 2, alignItems: 'center', gap: 12},
+  playerLoadingText: {color: '#e6edf5', fontSize: 16, fontWeight: '600'},
+  playerFailure: {position: 'absolute', zIndex: 4, alignSelf: 'center', top: '38%', width: 500, maxWidth: '85%', alignItems: 'center', padding: 25, borderRadius: 8, backgroundColor: '#171d26ee', borderWidth: 1, borderColor: '#693d42'},
+  playerFailureTitle: {color: '#fff', fontSize: 22, fontWeight: '700'},
+  playerFailureText: {color: '#ffc0b8', fontSize: 14, textAlign: 'center', marginTop: 10, marginBottom: 18},
+  playerErrorText: {color: '#ffc0b8', fontSize: 13, marginTop: 12},
+
   playerTop: {position: 'absolute', top: 30, left: 42, right: 42, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
   playerBottom: {position: 'absolute', bottom: 27, left: 42, right: 42, padding: 23, borderRadius: 8, backgroundColor: 'rgba(5,9,14,0.88)', borderWidth: 1, borderColor: '#ffffff24'},
   playerInfo: {maxWidth: '72%'},
