@@ -678,6 +678,20 @@ function PlayerScreen({channel, channels, groups, settings, programMap, now, fav
   const [loadError, setLoadError] = useState('');
   const [buffering, setBuffering] = useState(true);
   const [attempt, setAttempt] = useState(0);
+  const [showChrome, setShowChrome] = useState(true);
+  const [lastInteraction, setLastInteraction] = useState(0);
+  const interact = useCallback(() => {
+    setShowChrome(true);
+    setLastInteraction(value => value + 1);
+  }, []);
+  useEffect(() => {
+    if (!showChrome || buffering || loadError) return undefined;
+    const timer = setTimeout(() => setShowChrome(false), 5000);
+    return () => clearTimeout(timer);
+  }, [showChrome, buffering, loadError, lastInteraction]);
+  useTVEventHandler(event => {
+    if (event && event.eventKeyAction === 0) interact();
+  });
   const streamUrl = useMemo(() => {
     try { return dataLib.makeClient(settings).streamUrl(channel); }
     catch (e) { return null; }
@@ -687,6 +701,7 @@ function PlayerScreen({channel, channels, groups, settings, programMap, now, fav
   const currentProgram = epg.programAt(programList, now);
   const nextProgram = epg.nextProgram(programList, now);
   const favorite = favoriteIds.includes(channelKey(channel));
+  const chromeVisible = showChrome || buffering || !!loadError;
   const moveChannel = delta => {
     if (!channels.length || typeof onChangeChannel !== 'function') return;
     const next = (Math.max(0, channelIndex) + delta + channels.length) % channels.length;
@@ -708,27 +723,30 @@ function PlayerScreen({channel, channels, groups, settings, programMap, now, fav
       onBuffer={event => setBuffering(!!event?.isBuffering)}
       onError={event => { setBuffering(false); setLoadError(event?.error?.errorText || event?.error?.errorString || 'The stream could not be played.'); }}
     /> : null}
+    {!chromeVisible ? <Pressable focusable={false} onPress={interact} onHoverIn={interact} style={styles.playerRevealSurface} /> : null}
     {buffering && !loadError ? <View pointerEvents="none" style={styles.playerLoading}><ActivityIndicator size="large" color={FALLBACK_COLOR}/><Text style={styles.playerLoadingText}>Starting live stream…</Text></View> : null}
-    {loadError || !streamUrl ? <View style={styles.playerFailure}><Text style={styles.playerFailureTitle}>Stream unavailable</Text><Text style={styles.playerFailureText}>{loadError || 'No stream URL is available for this channel.'}</Text><Pressable onPress={() => { setLoadError(''); setBuffering(true); setAttempt(value => value + 1); }} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>Retry</Text></Pressable></View> : null}
-    <View style={styles.playerTop}>
-      <Pressable onPress={onBack} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>‹  Channels</Text></Pressable>
-      <View style={styles.playerActions}>
-        <Pressable onPress={() => moveChannel(-1)} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>‹ Previous</Text></Pressable>
-        <Pressable onPress={() => moveChannel(1)} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>Next ›</Text></Pressable>
-        <Pressable onPress={() => onToggleFavorite(channel)} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>{favorite ? '♥ Favourite' : '♡ Favourite'}</Text></Pressable>
+    {loadError || !streamUrl ? <View style={styles.playerFailure}><Text style={styles.playerFailureTitle}>Stream unavailable</Text><Text style={styles.playerFailureText}>{loadError || 'No stream URL is available for this channel.'}</Text><Pressable onPress={() => { interact(); setLoadError(''); setBuffering(true); setAttempt(value => value + 1); }} onFocus={interact} onHoverIn={interact} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>Retry</Text></Pressable></View> : null}
+    {chromeVisible ? <>
+      <View style={styles.playerTop}>
+        <Pressable onPress={() => { interact(); onBack(); }} onFocus={interact} onHoverIn={interact} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>‹  Channels</Text></Pressable>
+        <View style={styles.playerActions}>
+          <Pressable onPress={() => { interact(); moveChannel(-1); }} onFocus={interact} onHoverIn={interact} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>‹ Previous</Text></Pressable>
+          <Pressable onPress={() => { interact(); moveChannel(1); }} onFocus={interact} onHoverIn={interact} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>Next ›</Text></Pressable>
+          <Pressable onPress={() => { interact(); onToggleFavorite(channel); }} onFocus={interact} onHoverIn={interact} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>{favorite ? '♥ Favourite' : '♡ Favourite'}</Text></Pressable>
+        </View>
       </View>
-    </View>
-    <View pointerEvents="none" style={styles.playerBottom}>
-      <View style={styles.playerInfo}>
-        <Text style={styles.playerChannelNumber}>{channel.effective_channel_number ?? channel.channel_number ?? channelIndex + 1}  ·  {getGroupName(channel, groups) || 'LIVE'}</Text>
-        <Text numberOfLines={1} style={styles.playerChannelTitle}>{channel.effective_name || channel.name || 'Live channel'}</Text>
-        <View style={styles.playerLive}><View style={styles.liveDot}/><Text style={styles.playerLiveText}>{buffering ? 'CONNECTING' : 'LIVE'}</Text></View>
-        {currentProgram ? <Text numberOfLines={1} style={styles.playerProgram}>{util.fmtClock(currentProgram.startMs)}  {currentProgram.title || 'Live programme'}</Text> : null}
-        {nextProgram ? <Text numberOfLines={1} style={styles.playerNext}>NEXT  {util.fmtClock(nextProgram.startMs)}  ·  {nextProgram.title || 'Untitled'}</Text> : null}
-        {loadError ? <Text style={styles.playerErrorText}>{loadError}</Text> : null}
+      <View pointerEvents="none" style={styles.playerBottom}>
+        <View style={styles.playerInfo}>
+          <Text style={styles.playerChannelNumber}>{channel.effective_channel_number ?? channel.channel_number ?? channelIndex + 1}  ·  {getGroupName(channel, groups) || 'LIVE'}</Text>
+          <Text numberOfLines={1} style={styles.playerChannelTitle}>{channel.effective_name || channel.name || 'Live channel'}</Text>
+          <View style={styles.playerLive}><View style={styles.liveDot}/><Text style={styles.playerLiveText}>{buffering ? 'CONNECTING' : 'LIVE'}</Text></View>
+          {currentProgram ? <Text numberOfLines={1} style={styles.playerProgram}>{util.fmtClock(currentProgram.startMs)}  {currentProgram.title || 'Live programme'}</Text> : null}
+          {nextProgram ? <Text numberOfLines={1} style={styles.playerNext}>NEXT  {util.fmtClock(nextProgram.startMs)}  ·  {nextProgram.title || 'Untitled'}</Text> : null}
+          {loadError ? <Text style={styles.playerErrorText}>{loadError}</Text> : null}
+        </View>
       </View>
-    </View>
-    <Text pointerEvents="none" style={styles.playerHint}>BACK  CHANNELS  ·  CHANNEL UP/DOWN TO ZAP</Text>
+      <Text pointerEvents="none" style={styles.playerHint}>BACK  CHANNELS  ·  CHANNEL UP/DOWN TO ZAP</Text>
+    </> : null}
   </View>;
 }
 
@@ -965,6 +983,7 @@ const styles = StyleSheet.create({
   bottomHintText: {color: '#68778a', fontSize: 9, letterSpacing: 1.1},
   playerRoot: {flex: 1, backgroundColor: '#000'},
   video: {flex: 1},
+  playerRevealSurface: {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1},
   playerLoading: {position: 'absolute', top: '42%', left: 0, right: 0, zIndex: 2, alignItems: 'center', gap: 12},
   playerLoadingText: {color: '#e6edf5', fontSize: 16, fontWeight: '600'},
   playerFailure: {position: 'absolute', zIndex: 4, alignSelf: 'center', top: '38%', width: 500, maxWidth: '85%', alignItems: 'center', padding: 25, borderRadius: 8, backgroundColor: '#171d26ee', borderWidth: 1, borderColor: '#693d42'},

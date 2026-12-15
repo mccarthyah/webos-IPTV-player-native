@@ -1,6 +1,6 @@
 {
   "id": "com.local.webos-iptv-player.native",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "vendor": "webos-iptv-player",
   "type": "native",
   "main": "rnwebos",
