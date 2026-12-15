@@ -34,6 +34,7 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [activeGroup, setActiveGroup] = useState('all');
   const [playback, setPlayback] = useState(null);
+  const [previewChannel, setPreviewChannel] = useState(null);
   const [previousScreen, setPreviousScreen] = useState('channels');
   const [error, setError] = useState('');
   const [status, setStatus] = useState('Starting…');
@@ -145,6 +146,7 @@ export default function App() {
     setEpgError('');
     setSelectedId(null);
     setPlayback(null);
+    setPreviewChannel(null);
     setQuery('');
     setActiveGroup('all');
     setError('');
@@ -271,9 +273,10 @@ export default function App() {
   }, [screen, previousScreen]);
 
   const closePlayer = useCallback(() => {
+    if (playback) setPreviewChannel(playback);
     setPlayback(null);
     setScreen(previousScreen || 'channels');
-  }, [previousScreen]);
+  }, [previousScreen, playback]);
 
   const toggleFavorite = useCallback(channel => {
     const id = channelKey(channel);
@@ -334,6 +337,11 @@ export default function App() {
     await loadData(saved);
   };
 
+  const handleChannelPick = channel => {
+    if (previewChannel && channelKey(previewChannel) === channelKey(channel)) openPlayer(channel, screen);
+    else setPreviewChannel(channel);
+  };
+
   const channelListProps = {
     channels: visibleChannels, groups, programs, programMap, logos, now, settings,
     selectedId, onSelect: setSelectedId, onOpen: channel => openPlayer(channel, screen),
@@ -361,8 +369,8 @@ export default function App() {
           canGoBack={!!(settings && settingsLib.isConfigured(settings) && channels.length)}
         />
       )}
-      {screen === 'channels' && <ChannelsScreen {...channelListProps} title="Live channels" onGuide={() => setScreen('guide')} onFavorites={() => { setScreen('favorites'); setActiveGroup('all'); }} onSettings={() => setScreen('settings')} onSelectAll={() => { setScreen('channels'); setActiveGroup('all'); }} />}
-      {screen === 'favorites' && <ChannelsScreen {...channelListProps} title="Favourites" onGuide={() => setScreen('guide')} onFavorites={() => setScreen('channels')} onSettings={() => setScreen('settings')} onSelectAll={() => { setScreen('channels'); setActiveGroup('all'); }} />}
+      {screen === 'channels' && <ChannelsScreen {...channelListProps} title="Live channels" previewChannel={previewChannel} onOpen={handleChannelPick} onFullscreen={channel => openPlayer(channel, screen)} onGuide={() => setScreen('guide')} onFavorites={() => { setScreen('favorites'); setActiveGroup('all'); }} onSettings={() => setScreen('settings')} onSelectAll={() => { setScreen('channels'); setActiveGroup('all'); }} />}
+      {screen === 'favorites' && <ChannelsScreen {...channelListProps} title="Favourites" previewChannel={previewChannel} onOpen={handleChannelPick} onFullscreen={channel => openPlayer(channel, screen)} onGuide={() => setScreen('guide')} onFavorites={() => setScreen('channels')} onSettings={() => setScreen('settings')} onSelectAll={() => { setScreen('channels'); setActiveGroup('all'); }} />}
       {screen === 'guide' && <GuideScreen {...channelListProps} onChannels={() => setScreen('channels')} onFavorites={() => setScreen('favorites')} onSettings={() => setScreen('settings')} />}
       {screen === 'player' && playback && (
         <PlayerScreen
@@ -478,17 +486,25 @@ function ChannelsScreen(props) {
       <ChoiceButton label="All groups" active={props.activeGroup === 'all'} onPress={() => props.onGroup('all')} compact />
       {props.sortedGroups.map(([id, name]) => <ChoiceButton key={id} label={name} active={props.activeGroup === name} onPress={() => props.onGroup(name)} compact />)}
     </ScrollView>
-    {props.loading && !props.channels.length ? <LoadingScreen title="Loading channels" detail="Fetching your lineup and guide…" progress={props.syncProgress} events={props.syncEvents} elapsed={props.syncElapsed} onSettings={onSettings} /> : props.channels.length ? <FlatList
-      ref={props.listRef} data={props.channels} keyExtractor={channelKey} extraData={`${props.selectedId}|${props.favoriteIds.join(',')}|${props.programs.length}`}
-      contentContainerStyle={styles.channelList} showsVerticalScrollIndicator={false}
-      onScrollToIndexFailed={info => setTimeout(() => props.listRef.current?.scrollToIndex?.({index: info.index, animated: true}), 250)}
-      renderItem={({item, index}) => <ChannelRow
-        ref={node => { props.rowRefs.current[index] = node; }} channel={item} index={index} groups={props.groups} logos={props.logos}
-        selected={channelKey(item) === props.selectedId} favorite={props.favoriteIds.includes(channelKey(item))}
-        now={props.now} programs={programsFor(item, props.programMap)} onSelect={() => props.onSelect(channelKey(item))}
-        onOpen={() => props.onOpen(item)} onToggleFavorite={() => props.onToggleFavorite(item)}
-      />}
-    /> : <EmptyState title={title === 'Favourites' ? 'No saved channels' : 'No matching channels'} detail={title === 'Favourites' ? 'Use the heart button on a channel to add it here.' : 'Try another search or group, or check your playlist settings.'} />}
+    {props.loading && !props.channels.length ? <LoadingScreen title="Loading channels" detail="Fetching your lineup and guide…" progress={props.syncProgress} events={props.syncEvents} elapsed={props.syncElapsed} onSettings={onSettings} /> : <View style={styles.channelWorkspace}>
+      <View style={styles.channelBrowserPane}>
+        {props.channels.length ? <FlatList
+          ref={props.listRef} data={props.channels} keyExtractor={channelKey} extraData={`${props.selectedId}|${props.favoriteIds.join(',')}|${props.programs.length}`}
+          contentContainerStyle={styles.channelList} showsVerticalScrollIndicator={false}
+          onScrollToIndexFailed={info => setTimeout(() => props.listRef.current?.scrollToIndex?.({index: info.index, animated: true}), 250)}
+          renderItem={({item, index}) => <ChannelRow
+            ref={node => { props.rowRefs.current[index] = node; }} channel={item} index={index} groups={props.groups} logos={props.logos}
+            selected={channelKey(item) === props.selectedId} favorite={props.favoriteIds.includes(channelKey(item))}
+            now={props.now} programs={programsFor(item, props.programMap)} onSelect={() => props.onSelect(channelKey(item))}
+            onOpen={() => props.onOpen(item)} onToggleFavorite={() => props.onToggleFavorite(item)}
+          />}
+        /> : <EmptyState title={title === 'Favourites' ? 'No saved channels' : 'No matching channels'} detail={title === 'Favourites' ? 'Use the heart button on a channel to add it here.' : 'Try another search or group, or check your playlist settings.'} />}
+      </View>
+      <ChannelPreviewPane
+        key={props.previewChannel ? channelKey(props.previewChannel) : 'no-preview'}
+        channel={props.previewChannel} settings={props.settings} groups={props.groups} programMap={props.programMap} now={props.now}
+        onFullscreen={props.onFullscreen} />
+    </View>}
     <BottomHint count={props.channels.length} />
   </View>;
 }
@@ -602,6 +618,61 @@ const GuideRow = React.forwardRef(function GuideRow({channel, groups, now, progr
     <Pressable onPress={onToggleFavorite} onFocus={onSelect} style={styles.guideHeart} accessibilityLabel={favorite ? 'Remove favourite' : 'Add favourite'}><Text style={[styles.heartText, favorite && styles.heartOn]}>{favorite ? '♥' : '♡'}</Text></Pressable>
   </View>;
 });
+
+function ChannelPreviewPane({channel, settings, groups, programMap, now, onFullscreen}) {
+  const [loadError, setLoadError] = useState('');
+  const [buffering, setBuffering] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const streamUrl = useMemo(() => {
+    if (!channel) return null;
+    try { return dataLib.makeClient(settings).streamUrl(channel); }
+    catch (e) { return null; }
+  }, [channel, settings, attempt]);
+  if (!channel) return <View style={[styles.channelPreviewPane, styles.previewEmpty]}>
+    <Text style={styles.previewEmptyTitle}>Channel preview</Text>
+    <Text style={styles.previewEmptyText}>Select a channel on the left once to start previewing. Select it again or choose Full screen to watch.</Text>
+  </View>;
+
+  const programList = programsFor(channel, programMap);
+  const currentProgram = epg.programAt(programList, now);
+  const nextProgram = epg.nextProgram(programList, now);
+  return <View style={styles.channelPreviewPane}>
+    <View style={styles.previewHeadingRow}>
+      <View style={styles.previewHeadingText}>
+        <Text style={styles.previewEyebrow}>CHANNEL PREVIEW</Text>
+        <Text numberOfLines={1} style={styles.previewChannelTitle}>{channel.effective_name || channel.name || 'Live channel'}</Text>
+        <Text style={styles.previewChannelMeta}>{channel.effective_channel_number ?? channel.channel_number ?? '—'}  ·  {getGroupName(channel, groups) || 'LIVE'}</Text>
+      </View>
+      <Pressable onPress={() => onFullscreen(channel)} style={({focused}) => [styles.previewFullscreenButton, focused && styles.playerButtonFocused]}>
+        <Text style={styles.previewFullscreenText}>Full screen</Text>
+      </Pressable>
+    </View>
+    <View style={styles.previewVideoFrame}>
+      {streamUrl ? <Video
+        key={`${channelKey(channel)}-${attempt}`}
+        source={{uri: streamUrl}}
+        style={styles.previewVideo}
+        resizeMode="contain"
+        paused={false}
+        repeat
+        loadTimeout={45000}
+        onLoad={() => { setBuffering(false); setLoadError(''); }}
+        onBuffer={event => setBuffering(!!event?.isBuffering)}
+        onError={event => { setBuffering(false); setLoadError(event?.error?.errorText || event?.error?.errorString || 'The stream could not be played.'); }}
+      /> : null}
+      {buffering && !loadError ? <View pointerEvents="none" style={styles.previewBuffering}><ActivityIndicator size="large" color={FALLBACK_COLOR}/><Text style={styles.previewBufferingText}>Starting stream…</Text></View> : null}
+      {loadError || !streamUrl ? <View style={styles.previewError}>
+        <Text style={styles.previewErrorText}>{loadError || 'No stream URL is available for this channel.'}</Text>
+        <Pressable onPress={() => { setLoadError(''); setBuffering(true); setAttempt(value => value + 1); }} style={({focused}) => [styles.playerButton, focused && styles.playerButtonFocused]}><Text style={styles.playerButtonText}>Retry</Text></Pressable>
+      </View> : null}
+    </View>
+    <View style={styles.previewProgramme}>
+      {currentProgram ? <Text numberOfLines={2} style={styles.previewProgramText}>NOW  {util.fmtClock(currentProgram.startMs)}  ·  {currentProgram.title || 'Live programme'}</Text> : <Text style={styles.previewProgramMuted}>Guide details appear here when available.</Text>}
+      {nextProgram ? <Text numberOfLines={1} style={styles.previewProgramMuted}>NEXT  {util.fmtClock(nextProgram.startMs)}  ·  {nextProgram.title || 'Untitled'}</Text> : null}
+    </View>
+    <Text style={styles.previewHint}>OK on the selected channel again for full screen</Text>
+  </View>;
+}
 
 function PlayerScreen({channel, channels, groups, settings, programMap, now, favoriteIds, onToggleFavorite, onBack, onChangeChannel}) {
   const [loadError, setLoadError] = useState('');
@@ -813,7 +884,30 @@ const styles = StyleSheet.create({
   noticeBannerText: {color: '#edd49c', fontSize: 13},
   errorBanner: {backgroundColor: '#3a2023', borderBottomColor: '#713b40'},
   errorBannerText: {color: '#ffc0b8'},
-  channelList: {paddingHorizontal: 42, paddingTop: 4, paddingBottom: 80},
+  channelWorkspace: {flex: 1, minHeight: 0, flexDirection: 'row', paddingHorizontal: 24, paddingBottom: 45, gap: 18},
+  channelBrowserPane: {flex: 0.46, minWidth: 0, borderRightWidth: 1, borderRightColor: '#243141', paddingRight: 14},
+  channelPreviewPane: {flex: 0.54, minWidth: 0, paddingTop: 16, paddingHorizontal: 8},
+  previewEmpty: {alignItems: 'center', justifyContent: 'center', paddingHorizontal: 50},
+  previewEmptyTitle: {color: '#e5ebf2', fontSize: 24, fontWeight: '700'},
+  previewEmptyText: {maxWidth: 500, color: '#91a0b2', fontSize: 15, textAlign: 'center', lineHeight: 23, marginTop: 12},
+  previewHeadingRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 14},
+  previewHeadingText: {flex: 1, minWidth: 0},
+  previewEyebrow: {color: '#d8bd83', fontSize: 10, fontWeight: '800', letterSpacing: 1.7},
+  previewChannelTitle: {color: '#f2f4f7', fontSize: 22, fontWeight: '700', marginTop: 5},
+  previewChannelMeta: {color: '#8795a6', fontSize: 12, marginTop: 4},
+  previewFullscreenButton: {paddingHorizontal: 16, paddingVertical: 11, borderRadius: 5, backgroundColor: '#d8bd83'},
+  previewFullscreenText: {color: '#171810', fontSize: 13, fontWeight: '800'},
+  previewVideoFrame: {width: '100%', aspectRatio: 16 / 9, maxHeight: 560, position: 'relative', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 1, borderColor: '#293747', borderRadius: 7, backgroundColor: '#000'},
+  previewVideo: {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, width: '100%', height: '100%'},
+  previewBuffering: {position: 'absolute', top: '40%', left: 0, right: 0, alignItems: 'center', gap: 10},
+  previewBufferingText: {color: '#e6edf5', fontSize: 14, fontWeight: '600'},
+  previewError: {position: 'absolute', top: '28%', left: 20, right: 20, alignItems: 'center', padding: 18, backgroundColor: '#171d26ee', borderRadius: 7},
+  previewErrorText: {color: '#ffc0b8', fontSize: 13, textAlign: 'center', marginBottom: 12},
+  previewProgramme: {marginTop: 15, gap: 8},
+  previewProgramText: {color: '#e0e7ee', fontSize: 15, fontWeight: '600'},
+  previewProgramMuted: {color: '#8996a7', fontSize: 12},
+  previewHint: {color: '#65758a', fontSize: 10, letterSpacing: 0.7, marginTop: 'auto', paddingTop: 20},
+  channelList: {paddingHorizontal: 12, paddingTop: 4, paddingBottom: 80},
   channelRow: {minHeight: 111, marginBottom: 9, paddingHorizontal: 17, paddingVertical: 13, borderWidth: 1, borderColor: '#273342', borderRadius: 8, backgroundColor: '#121b25', flexDirection: 'row', alignItems: 'center'},
   channelPrimary: {flex: 1, minWidth: 0, minHeight: 82, flexDirection: 'row', alignItems: 'center'},
   channelRowSelected: {borderColor: '#8c7953', backgroundColor: '#18222d'},

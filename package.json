@@ -1,6 +1,6 @@
 {
   "name": "webos-iptv-player-native",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": true,
   "license": "MIT",
   "description": "Native webOS (LG webOS TV) IPTV player built with react-native-webos.",
