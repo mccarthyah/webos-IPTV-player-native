@@ -9,7 +9,7 @@ Native LG webOS TV IPTV client built with **React Native 0.88.1** and `react-nat
 - Channel browsing with search, group filters, logos, and favourites.
 - Six-hour EPG timeline windows with date/time navigation across the loaded range, using the Dispatcharr EPG grid or XMLTV.
 - Native stream playback with back, play/pause, channel zapping, and recoverable error UI.
-- Settings can be opened during startup/refresh; its confirmed reset action stops the current sync and removes the saved service URL, credentials, and API token.
+- Settings can be opened during startup/refresh; its confirmed reset action clears the saved service URL, credentials, and API token, and ignores any old sync result.
 - Manual and interval-based refresh; EPG failures are non-fatal to channel browsing.
 - Startup/refresh progress meter with stage-by-stage sync log (last 30 entries saved locally; credentials are redacted).
 - Channels are playable as soon as the channel feed loads; playback starts without waiting for XMLTV guide sync, which continues in the background.
@@ -30,7 +30,7 @@ npm test
 npm run package
 ```
 
-The package command builds the React Native bundle and webOS `.ipk` using `react-native-webos-core`; its output is `build/webos/com.local.webos-iptv-player.native_1.0.6_arm.ipk`. A prebuilt ARM package is checked into [`releases/`](releases/com.local.webos-iptv-player.native_1.0.6_arm.ipk), so you can download it directly from the repository without using GitHub Actions. The upstream scaffold targets ARM webOS TVs (its documented first test target is an LG C1-class device). Install with LG's `ares-install` tooling after registering the target TV.
+The package command builds the React Native bundle and webOS `.ipk` using `react-native-webos-core`; its output is `build/webos/com.local.webos-iptv-player.native_1.0.7_arm.ipk`. A prebuilt ARM package is checked into [`releases/`](releases/com.local.webos-iptv-player.native_1.0.7_arm.ipk), so you can download it directly from the repository without using GitHub Actions. The upstream scaffold targets ARM webOS TVs (its documented first test target is an LG C1-class device). Install with LG's `ares-install` tooling after registering the target TV.
 
 ## Configuration and data sources
 
@@ -51,6 +51,14 @@ luna-send -n 1 -f luna://com.webos.applicationManager/launch '{"id":"com.local.w
 ```
 
 Replace the sample server and credentials. Supported `playlistSource` values are `xtreme`, `api`, and `m3u`; for M3U provide `playlistUrl` instead of `serverUrl`/account credentials. This app will still open on the TV and show its sync status. Launch parameters contain the credentials, so do not post the full command or its logs publicly. This mechanism never writes provider credentials into the repository.
+
+If the app is stuck refreshing and its Settings screen cannot be opened, version 1.0.7+ can clear the saved service setup and open Settings through SSH:
+
+```sh
+luna-send -n 1 -f luna://com.webos.applicationManager/launch '{"id":"com.local.webos-iptv-player.native","params":{"iptvReset":true}}'
+```
+
+This removes the saved server settings and API token but keeps favourites and sync history. An in-flight HTTP request may finish in the background, but its results are ignored.
 
 ## TV remote controls
 

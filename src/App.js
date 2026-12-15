@@ -46,6 +46,7 @@ export default function App() {
   const [now, setNow] = useState(Date.now());
   const active = useRef(true);
   const syncRunRef = useRef(0);
+  const bootResetRef = useRef(0);
   const visibleChannelsRef = useRef([]);
   const rowRefs = useRef([]);
   const listRef = useRef(null);
@@ -132,6 +133,30 @@ export default function App() {
     }
   }, [recordSyncProgress, appendSyncEvent]);
 
+  const resetSavedSettings = useCallback(async () => {
+    syncRunRef.current += 1;
+    bootResetRef.current += 1;
+    const defaults = await settingsLib.clear(AsyncStorage);
+    setSettings(defaults);
+    setChannels([]);
+    setGroups({});
+    setLogos({});
+    setPrograms([]);
+    setEpgError('');
+    setSelectedId(null);
+    setPlayback(null);
+    setQuery('');
+    setActiveGroup('all');
+    setError('');
+    setStatus('');
+    setLoading(false);
+    setRefreshing(false);
+    setSyncProgress(0);
+    setSyncStartedAt(null);
+    setSyncElapsed(0);
+    setScreen('settings');
+  }, []);
+
   const importLaunchSetup = useCallback(async rawSettings => {
     const next = settingsLib.normalize(rawSettings);
     if (!settingsLib.isConfigured(next)) {
@@ -149,6 +174,10 @@ export default function App() {
 
   useEffect(() => {
     const subscription = addRelaunchListener(params => {
+      if (params?.iptvReset === true || params?.iptvReset === 'true') {
+        resetSavedSettings().catch(error => setError(error?.message || String(error)));
+        return;
+      }
       if (!Object.prototype.hasOwnProperty.call(params || {}, 'iptvSetup')) return;
       const imported = settingsLib.fromLaunchParams(params);
       if (!imported || !settingsLib.isConfigured(imported)) {
@@ -160,7 +189,7 @@ export default function App() {
       importLaunchSetup(imported).catch(error => setError(error?.message || String(error)));
     });
     return () => subscription.remove();
-  }, [importLaunchSetup]);
+  }, [importLaunchSetup, resetSavedSettings]);
 
   useEffect(() => {
     if (!loading || syncStartedAt == null) return undefined;
@@ -172,15 +201,21 @@ export default function App() {
 
   useEffect(() => {
     active.current = true;
+    const bootGeneration = bootResetRef.current;
     (async () => {
       try {
         const launchParams = getLaunchParams();
+        const hasResetRequest = launchParams?.iptvReset === true || launchParams?.iptvReset === 'true';
+        if (hasResetRequest) {
+          await resetSavedSettings();
+          return;
+        }
         const hasLaunchSetup = Object.prototype.hasOwnProperty.call(launchParams || {}, 'iptvSetup');
         const launchSettings = settingsLib.fromLaunchParams(launchParams);
         const [storedSettings, rawFavorites, rawSyncLog] = await Promise.all([
           settingsLib.load(AsyncStorage), AsyncStorage.getItem(FAVORITES_KEY), AsyncStorage.getItem(SYNC_LOG_KEY),
         ]);
-        if (!active.current) return;
+        if (!active.current || bootResetRef.current !== bootGeneration) return;
         try {
           const savedEvents = rawSyncLog ? JSON.parse(rawSyncLog) : [];
           syncEventsRef.current = Array.isArray(savedEvents) ? savedEvents.slice(-30) : [];
@@ -195,7 +230,7 @@ export default function App() {
           return;
         }
         const saved = hasLaunchSetup ? await settingsLib.save(launchSettings, AsyncStorage) : storedSettings;
-        if (!active.current) return;
+        if (!active.current || bootResetRef.current !== bootGeneration) return;
         setSettings(saved);
         try { const parsed = rawFavorites ? JSON.parse(rawFavorites) : []; setFavoriteIds(Array.isArray(parsed) ? parsed : []); } catch { setFavoriteIds([]); }
         setFavoritesLoaded(true);
@@ -213,7 +248,7 @@ export default function App() {
     })();
     const clock = setInterval(() => setNow(Date.now()), 30000);
     return () => { active.current = false; clearInterval(clock); };
-  }, [loadData]);
+  }, [loadData, resetSavedSettings]);
 
   useEffect(() => {
     if (!favoritesLoaded) return;
@@ -286,29 +321,6 @@ export default function App() {
   });
 
   const refresh = () => loadData(settings, {stayOnScreen: true, isRefresh: true});
-  const resetSavedSettings = useCallback(async () => {
-    syncRunRef.current += 1;
-    const defaults = await settingsLib.clear(AsyncStorage);
-    setSettings(defaults);
-    setChannels([]);
-    setGroups({});
-    setLogos({});
-    setPrograms([]);
-    setEpgError('');
-    setSelectedId(null);
-    setPlayback(null);
-    setQuery('');
-    setActiveGroup('all');
-    setError('');
-    setStatus('');
-    setLoading(false);
-    setRefreshing(false);
-    setSyncProgress(0);
-    setSyncStartedAt(null);
-    setSyncElapsed(0);
-    setScreen('settings');
-  }, []);
-
   const saveSettings = async draft => {
     const normalized = settingsLib.normalize(draft);
     if (!settingsLib.isConfigured(normalized)) {
