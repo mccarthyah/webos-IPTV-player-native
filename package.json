@@ -1,6 +1,6 @@
 {
   "name": "webos-iptv-player-native",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "private": true,
   "license": "MIT",
   "description": "Native webOS (LG webOS TV) IPTV player built with react-native-webos.",
@@ -9,7 +9,7 @@
     "test": "node --test tests/*.test.js",
     "licenses": "node scripts/generate-license-notices.js",
     "prepackage": "npm run licenses",
-    "package": "react-native package-webos --release"
+    "package": "node scripts/package-webos.js"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",

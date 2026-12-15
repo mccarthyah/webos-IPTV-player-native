@@ -1,0 +1,68 @@
+--- a/ReactWebOS/src/platform/SDLWindow.h
++++ b/ReactWebOS/src/platform/SDLWindow.h
+@@ -84,6 +84,8 @@
+   void panelKey(uint32_t webCode, bool pressed);
+   void applyKeyboard();
+   Uint32 createdAt_{0};        // SDL_GetTicks() when the window was made
++  Uint32 pointerActivityAt_{0}; // last Magic Remote pointer motion / click / reveal
++  bool pointerIdleHidden_{false}; // cursor hidden after the idle timeout
+   bool keyboardWanted_{false}; // asked for by showKeyboard()
+   bool keyboardShown_{false};  // SDL_StartTextInput in effect
+   bool keyboardWaiting_{false}; // wanted, but the window has no keyboard focus yet
+--- a/ReactWebOS/src/platform/SDLWindow.cpp
++++ b/ReactWebOS/src/platform/SDLWindow.cpp
+@@ -46,6 +46,8 @@
+   // The UI is always 1920x1080; the compositor scales to the panel (never render at 4K).
+   window_ = SDL_CreateWindow(title, 0, 0, 1920, 1080, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN);
+   createdAt_ = SDL_GetTicks();
++  pointerActivityAt_ = createdAt_;
++  pointerIdleHidden_ = false;
+   if (!g_raiseEvent) g_raiseEvent = SDL_RegisterEvents(1);
+   if (!window_) {
+     std::fprintf(stderr, "[sdl] CreateWindow failed: %s\n", SDL_GetError());
+@@ -354,6 +356,9 @@
+         std::memcpy(&code, raw + 20, 4);
+         std::memcpy(&sym, raw + 24, 4);
+         RemoteKey k{code, int32_t(sym), (state & 0xff) == 1, (state & 0x100) != 0};
++        // LG reports pointer reveal/hide as scancodes 484/485. Start a fresh idle window on reveal.
++        if (k.pressed && code == 484) { pointerActivityAt_ = SDL_GetTicks(); pointerIdleHidden_ = false; }
++        if (k.pressed && code == 485) pointerIdleHidden_ = true;
+         SDL_Keymod mod = SDL_GetModState();
+         k.shift = (mod & KMOD_SHIFT) != 0;
+         k.ctrl = (mod & KMOD_CTRL) != 0;
+@@ -371,15 +376,21 @@
+         break;
+       }
+       case SDL_MOUSEMOTION:
++        pointerActivityAt_ = SDL_GetTicks();
++        pointerIdleHidden_ = false;
+         if (onPointer) onPointer({PointerEvent::Kind::Move, float(e.motion.x), float(e.motion.y), 0});
+         break;
+       case SDL_MOUSEBUTTONDOWN:
+       case SDL_MOUSEBUTTONUP:
++        pointerActivityAt_ = SDL_GetTicks();
++        pointerIdleHidden_ = false;
+         if (onPointer && e.button.button == SDL_BUTTON_LEFT)
+           onPointer({e.type == SDL_MOUSEBUTTONDOWN ? PointerEvent::Kind::Down : PointerEvent::Kind::Up,
+                      float(e.button.x), float(e.button.y), 0});
+         break;
+       case SDL_MOUSEWHEEL: {
++        pointerActivityAt_ = SDL_GetTicks();
++        pointerIdleHidden_ = false;
+         int mx = 0, my = 0;
+         SDL_GetMouseState(&mx, &my);
+         if (onPointer) onPointer({PointerEvent::Kind::Wheel, float(mx), float(my), float(-e.wheel.y)});
+@@ -412,6 +423,14 @@
+   pumpKey_ = nullptr;
+   pumpText_ = nullptr;
+   applyKeyboard();
++  // The TV keeps the Magic Remote cursor visible indefinitely unless the native app tells SDL
++  // to hide it. Match webOS chrome: after three seconds without pointer activity, hide it.
++  constexpr Uint32 kPointerIdleHideMs = 3000;
++  if (!pointerIdleHidden_ && SDL_GetTicks() - pointerActivityAt_ >= kPointerIdleHideMs) {
++    hideCursor();
++    pointerIdleHidden_ = true;
++    std::printf("[pointer] idle hide after %u ms\n", kPointerIdleHideMs);
++  }
+   return true;
+ }
