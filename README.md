@@ -30,7 +30,7 @@ npm test
 npm run package
 ```
 
-The package command builds the React Native bundle and webOS `.ipk` using `react-native-webos-core`; its output is `build/webos/com.local.webos-iptv-player.native_1.0.8_arm.ipk`. A prebuilt ARM package is checked into [`releases/`](releases/com.local.webos-iptv-player.native_1.0.8_arm.ipk), so you can download it directly from the repository without using GitHub Actions. The upstream scaffold targets ARM webOS TVs (its documented first test target is an LG C1-class device). Install with LG's `ares-install` tooling after registering the target TV.
+The package command builds the React Native bundle and webOS `.ipk` using `react-native-webos-core`; its output is `build/webos/com.local.webos-iptv-player.native_1.0.9_arm.ipk`. A prebuilt ARM package is checked into [`releases/`](releases/com.local.webos-iptv-player.native_1.0.9_arm.ipk), so you can download it directly from the repository without using GitHub Actions. The upstream scaffold targets ARM webOS TVs (its documented first test target is an LG C1-class device). Install with LG's `ares-install` tooling after registering the target TV.
 
 ## Configuration and data sources
 

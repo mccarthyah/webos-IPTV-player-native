@@ -482,7 +482,7 @@ function ChannelsScreen(props) {
       {props.query ? <Pressable onPress={() => props.onQuery('')} style={styles.clearSearch}><Text style={styles.clearSearchText}>Clear</Text></Pressable> : null}
       <Text style={styles.channelCount}>{props.channels.length} channels</Text>
     </View>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.groupFilters}>
+    <ScrollView horizontal style={styles.groupFilterScroll} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.groupFilters}>
       <ChoiceButton label="All groups" active={props.activeGroup === 'all'} onPress={() => props.onGroup('all')} compact />
       {props.sortedGroups.map(([id, name]) => <ChoiceButton key={id} label={name} active={props.activeGroup === name} onPress={() => props.onGroup(name)} compact />)}
     </ScrollView>
@@ -846,6 +846,7 @@ const styles = StyleSheet.create({
   clearSearch: {padding: 8},
   clearSearchText: {color: '#d9bd82', fontSize: 13},
   channelCount: {marginLeft: 'auto', color: '#8591a3', fontSize: 13},
+  groupFilterScroll: {height: 46, flexGrow: 0, flexShrink: 0},
   groupFilters: {paddingHorizontal: 42, paddingBottom: 10, gap: 8, alignItems: 'center'},
   choiceButton: {paddingHorizontal: 22, paddingVertical: 11, marginRight: 10, minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: '#344152', borderRadius: 6, backgroundColor: '#18222d'},
   choiceButtonActive: {borderColor: '#c5a96f', backgroundColor: '#302d24'},
