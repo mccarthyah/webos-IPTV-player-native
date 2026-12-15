@@ -1,0 +1,15 @@
+{
+  "id": "com.local.webos-iptv-player.native",
+  "version": "1.0.11",
+  "vendor": "webos-iptv-player",
+  "type": "native",
+  "main": "rnwebos",
+  "title": "IPTV Player React",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#0b1016",
+  "requiredMemory": 120,
+  "transparent": true,
+  "supportPortraitMode": false,
+  "handlesRelaunch": true
+}
